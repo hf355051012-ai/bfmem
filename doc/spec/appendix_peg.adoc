@@ -1,0 +1,82 @@
+
+:appendix-caption: 付録
+
+[appendix]
+[[appendix_peg_ltssmc]]
+== PEG のポートのリンクの幅を x8 などに制限する(LTSSMC)
+
+Intel のクライアント向けの CPU にある PEG(PCI Express Graphics の略。CPU に直結した、主にグラフィックスカード用の x16 の PCIe の
+ルートポート)では、設定空間の 0x224 のレジスタ(Intel の BIOS の参照コードでの名前は PEG LTSSMC Control。LTSSM は
+Link Training and Status State Machine の略で、PCIe のリンクを張る手順を進める状態機械)の下位 5 ビットで、リンクに使うレーンを制限できる。
+x16 のスロットに差したカードを、OS が動いたまま x8・x4 などで張り直せる。PCIe の規格には、ソフトウェアからリンクの幅の上限を決める
+仕組みが無い(速さの上限は Link Control 2 の Target Link Speed で決められる)。この付録は、そのレジスタと手順、実機で確かめた結果をまとめたもの。
+bfmem のソースはこのレジスタを使わない。
+
+=== 見つけたいきさつ
+
+Precision で使っていた ConnectX-4(MCX456A-ECAT、シリアル MT2007K11205)は、Gen3 x16 でつなぐと使えなかった。
+
+* Precision(Xeon W-2245)の x16 のスロット(SLOT2・SLOT4)では、Dell のロゴが出る前に再起動を繰り返した。x8 の配線のスロット(SLOT1)では
+  Gen3 x8 で動く。同じ型番のもう 1 枚は、同じ x16 のスロットで Gen3 x16 で動く。カードの FW を 12.27.4000 から 12.28.4706 に上げても変わらない。
+* OptiPlex(Core i3-8100)の PEG に差すと、リンクは Gen3 x16 で張れるが、カードが設定の読み出しに答えない(OS から見えない)。
+  ポートの Device Status(PCI Express の能力の中の、エラーなどの印のレジスタ)には Fatal Error の印が立つ。
+* Link Disable で張り直すと 2.5GT/s(Gen1)x16 で使えたが、そのときもカードの AER(Advanced Error Reporting の略。PCIe のエラーを
+  記録・報告する仕組み)の Correctable Error Status に Bad DLLP(DLLP は Data Link Layer Packet の略。受け取りの確認やバッファの空きを知らせる、
+  データリンク層の小さなパケット。Bad DLLP はその CRC が合わなかったこと)が、印を消しても 60 秒のうちに立った。
+* Gen3 の等化(イコライゼーション。速い信号の波形の崩れを、送る側の強調と受ける側の補正で直す手順)の初期値を、ポートの
+  Secondary PCI Express の能力の Lane Equalization Control で 16 レーンともプリセット P0〜P9 に変えて試したが、どれも Gen3 x16 では使えなかった。
+
+上の 8 レーン(レーン 8〜15)の受信が弱いカードと見て、x16 のスロットのまま x8 で張る方法を探した。Intel の BIOS の参照コード
+(BIOS の作り手向けのもの)の、BIOS の設定の「Max Link Width」の処理が、このレジスタを書いてリンクを張り直していた。
+Intel の公開のデータシートには、このレジスタの説明は無い。
+
+=== レジスタ
+
+[cols="1,4",options="autowidth"]
+.PEG LTSSMC Control
+|===
+|装置 |CPU の PEG のポート(バス 0・デバイス 1・機能 0。PEG が 2 つ以上に分かれる CPU では機能 1・2 も PEG のポート)
+|位置 |設定空間の 0x224(32 ビット)。256 バイトより先の拡張の設定空間なので、ECAM で読み書きする(I/O ポートの 0xCF8 / 0xCFC では届かない)。
+  どの能力の構造(Capability)の中でもない、Intel 独自の場所
+|bit 4:0 |使うレーンの印。x1 = `0x01`、x2 = `0x03`、x4 = `0x07`、*x8 = `0x0f`*、x16 = `0x1f`(BIOS は起動のたびにまず `0x1f` を書く)
+|bit 31:5 |意味は分からない。書き換えない(読んで bit 4:0 だけを替えて書き戻す)。OptiPlex での値は `0x97410000`
+|性質 |書き込める。揮発性(電源を入れ直す・再起動すると BIOS が書き直す)。書いただけではリンクは変わらず、張り直したときに効く
+|===
+
+=== 手順
+
+Linux では `setpci`(PCI の設定空間を読み書きするコマンド。拡張の設定空間も読み書きできる)で次のとおり。PEG のポートの
+PCI Express の能力は 0xA0 にあり、Link Control は 0xB0(`CAP_EXP+0x10`)。
+
+. カードを OS から外す(`/sys/bus/pci/devices/<カード>/remove` に 1。カードのすべての機能)。
+. bit 4:0 を x8 にする: `setpci -s 00:01.0 0x224.l=0000000f:0000001f`(`値:マスク` の形で、マスクのビットだけを書く)。
+. リンクを張り直す: Link Control の Link Disable(bit 4)を立てて、下ろす。
+  `setpci -s 00:01.0 CAP_EXP+0x10.w=0010:0010` → 0.5 秒 → `setpci -s 00:01.0 CAP_EXP+0x10.w=0000:0010`。
+  Intel の参照コードは、下ろした後にリンクが L0(リンクが張れて、データを運べる状態)になるのを待つ。
+. カードを OS に数え直させる(`/sys/bus/pci/rescan` に 1)。
+. Link Status の幅(`lspci -vv` の `LnkSta`)が x8 になっていることを確かめる。
+
+元に戻すには、bit 4:0 を `0x1f` にして同じように張り直す(または再起動する)。
+
+=== 確かめた結果
+
+OptiPlex 3060(Core i3-8100。PEG のポートのデバイス ID は 0x1901、`lspci` の名前は「6th-10th Gen Core Processor PCIe Controller (x16)」)、
+Linux、カードは上の ConnectX-4(FW 12.28.4706)。2026-11-28。
+
+[cols="2,2,3",options="autowidth"]
+.OptiPlex の PEG のポートでの結果
+|===
+|0x224 |張れたリンク |カード
+|`0x9741001f`(起動したまま) |Gen3 x16 |設定空間が読めない(OS から見えない)
+|`0x9741001f`、Link Disable で張り直し |Gen1 x16 |使える。60 秒のうちに Bad DLLP が出る
+|*`0x9741000f`*、Link Disable で張り直し |*Gen3 x8* |使える(mlx5_core が「63.008 Gb/s available PCIe bandwidth」と表示)。60 秒の間、ポートにもカードにもエラーの印は無い
+|===
+
+=== 注意
+
+* 揮発性なので、起動のたびに上の手順が要る。起動の時点では x16 で張られるので、このカードは OS から見えないまま始まる。
+* 確かめたのは OptiPlex の CPU(第 8 世代 Core、開発名 Coffee Lake)の 0x1901 だけ。Intel の参照コードでは、Skylake・Kaby Lake・Coffee Lake の
+  世代の PEG で同じ処理をしている。Xeon(Precision の Xeon W など、Skylake-SP の世代)の CPU の PCIe は作りが違い、このレジスタは無いとみている(確かめていない)。
+* bit 31:5 は、意味が分からないまま書き戻している。x8 以外(x4 など)は試していない。
+* VFIO(vfio-pci)がカードを開け閉めするときのリセットは FLR で、リンクを張り直さないので、x8 のまま使える。
+  カードのリセット(`bfm_fw_reset()`)は上流のポートで Link Disable をするが、0x224 は書き換えないので x8 のまま張り直すはず(確かめていない)。

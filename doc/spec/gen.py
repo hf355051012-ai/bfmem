@@ -1604,6 +1604,8 @@ git を使えない機械では、https://github.com/hf355051012-ai/bfmem/archiv
             out.append("\n.%s() のフロー図\nimage::flow_%s.drawio.svg[%s() のフロー図]\n" % (f["name"], sl, f["name"]))
             out.append("\n.%s() の関係図\nimage::call_%s.drawio.svg[%s() の関係図]\n" % (f["name"], sl, f["name"]))
     out.append(perf_chapter())
+    # 付録(手書き。最後の章の後に置く)
+    out.append("\n" + open(os.path.join(SPEC, "appendix_peg.adoc"), encoding="utf-8").read())
     with open(os.path.join(SPEC, "bfmem_spec.adoc"), "w", encoding="utf-8") as fp:
         fp.write("".join(out))
 

@@ -81,6 +81,8 @@ wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/c/Users/fukud/Documents/bfmem && pyt
 - 最後の章「性能(実機の測定)」(20 章)は `doc/spec/perf.json` から作る(表と `images/perf_*.svg` の横棒グラフ)。
   数値は `bfmem_test perf` の両方のノードのログから `doc/spec/perf_import.py` で入れ直す(説明の文 intro・conditions・
   latency_note・notes は残る)。測り直したら、notes の数値と見立ても直すこと。
+- 20 章の後の付録 A「PEG のポートのリンクの幅を制限する(LTSSMC)」は手書き(`doc/spec/appendix_peg.adoc`。gen.py が最後に足す)。
+  bfmem のソースとは関係しない、実機の調べの記録。
 - ヘッダに `static inline` の関数を置いたら、そのヘッダを gen.py の `FILES` に入れて記述を書く
   (入れないと、呼ぶ側の使用関数で「外部」になる。今は `include/bfm_port.h` と `src/bfm_internal.h`)。
 - 関数ポインタ経由の呼び出しは解析で拾えないので、記述の `indirect` / `entry_note` で書く。
@@ -155,6 +157,10 @@ Precision `b3:00.1`、ポート 1 は 192.168.102.11 / .21)ので、2 ポート�
   (`bfm_port_pci_hw_*`)で読み書きする。**試すときはカードの 2 つの PF を両方 vfio-pci にする**(片方を mlx5_core に
   残すと、それもリセットされる)。
   **Precision の ConnectX は 2026-11-14 から FW 14.32.1912**(OptiPlex は 14.32.1900)。
+- **ConnectX-4(100G)の MT2007K11205 は Gen3 x16 で使えない**(上の 8 レーンの受信が弱い)。x16 のスロットでは Precision は
+  再起動を繰り返し、OptiPlex ではカードが見えない。x8 のスロットか、OptiPlex の PEG を 0x224(LTSSMC)で x8 に制限して使う
+  (仕様書の付録 A。揮発性なので起動のたびに要る)。2026-11-28 からこのカードは OptiPlex、もう 1 枚(MT1850K00581)は
+  Precision の SLOT4(`0000:17:00.x`、Gen3 x16)。上に書いた `b3:00.x` は前の配置のアドレス。
 
 ## vfio_nvme から引き継ぐ落とし穴
 

@@ -851,3 +851,21 @@ sudo build/bfmem_test -d 0000:b3:00.0 -i 192.168.101.21 -D 0000:b3:00.1 -I 192.1
   7,841 に戻る)。mlx5_core に戻した後も running / stored とも 14.29.1016。電源を入れ直さずに FW が切り替わった。
 - 同じ手順で 14.32.1912 に戻した(`fw -A` 46.1 秒、`reset` 2.0 秒、立ち上げ直し 6.4 秒で `FW 14.32.1912`)。mlx5_core に
   戻した後、running / stored とも 14.32.1912、2 つのポートともリンク UP、AER なし。
+
+## Precision の ConnectX-4 が Gen3 x16 で使えない件(2026-11-28)
+
+Precision の ConnectX-4(MCX456A-ECAT、シリアル MT2007K11205)を x8 の SLOT1 から x16 のスロットへ移そうとして分かったこと。
+
+- Precision 5820(Xeon W-2245)のスロット: SLOT1 = x8、SLOT2・SLOT4 = x16、SLOT3 = x1、SLOT5 = x4(Dell の資料)。
+  BIOS は SLOT4 の束の分け方(Skylake-SP の IIO の `IOU_BIF_CTRL`、上流のポート `16:00.0` の 0x190)を差したカードで決める
+  (SSD のカードと MT2007K11205 では `0x0008` = x4x4x4x4、GPU ともう 1 枚の ConnectX-4 では `0x000c` = x16)。設定の画面に分割の項目は無い。
+- MT2007K11205 だけを SLOT2 / SLOT4 に差すと、Dell のロゴの前で再起動を繰り返す(BIOS 2.8.0 → 2.48.0、カードの FW 12.27.4000 → 12.28.4706 でも同じ)。
+  SLOT1(x8)では Gen3 x8 で、エラーの印なく動く。もう 1 枚(MT1850K00581、元は OptiPlex)は SLOT4 で Gen3 x16、エラーの印なし。
+- MT2007K11205 を OptiPlex の PEG(`00:01.0`)に差すと、リンクは Gen3 x16 で張れるがカードが見えない(ポートの DevSta に FatalErr)。
+  Link Disable で張り直すと Gen1 x16 で使えるが、カードの CESta に BadDLLP が 60 秒のうちに立つ。
+  Gen3 の等化の初期値(Lane Equalization Control)をプリセット P0〜P9 にしても、Gen3 x16 では見えない。
+- **PEG のポートの 0x224(LTSSMC)の bit 4:0 を `0x0f` にして Link Disable で張り直すと、Gen3 x8 でエラーなく使える。**
+  手順とレジスタは仕様書の付録 A(`doc/spec/appendix_peg.adoc`)。揮発性なので、OptiPlex を起動するたびに要る。
+- 今の配置: Precision は MT1850K00581 が SLOT4(`17:00.x`、Gen3 x16、PF ごとに別の IOMMU グループ)、GPU が SLOT2、SSD のカードは外した。
+  OptiPlex は MT2007K11205(上の手順で Gen3 x8)。Precision の ConnectX-4 の FW は 12.28.2006、OptiPlex のものは 12.28.4706。
+  Precision の BIOS は 2.48.0(前の版には戻せない)。
