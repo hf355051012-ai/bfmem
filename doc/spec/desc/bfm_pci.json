@@ -116,7 +116,7 @@
       "args": {"d": "ポートの装置(`g_bfm_dev[port]`)。`vendor` / `device` / `name` を埋める"},
       "ret": "0: 対応する装置。-1: 対応していない装置(ベンダ ID が違う、デバイス ID が表に無い)、または PCI Express の capability が無い。",
       "pre": "移植層が初期化されていること(`bfm_port_init()`)。",
-      "notes": "* 装置の ID が表に無いとき(VF など)は `d->name` が `NULL` のまま -1 を返す。\n* 失敗したときは理由を表示する。",
+      "notes": "* 装置の ID が表に無いとき(VF(Virtual Function の略。PCIe の装置を仮想マシンへ分けて渡すための function) など)は `d->name` が `NULL` のまま -1 を返す。\n* 失敗したときは理由を表示する。",
       "flow": [
         {"call": "id = bfm_port_pci_read32(d->port, PCI_ID) を呼ぶ"},
         {"do": "d->vendor = id の下位 16bit、d->device = id の上位 16bit、d->name = NULL"},
@@ -312,7 +312,7 @@
     {
       "func": "bfm_pci_reset_begin",
       "purpose": "カードのリセットで消える設定空間を覚えてから、上流のポートで PCIe のリンクを落とし、FW にカード全体をリセットさせるための関数。全部のポートを止めた後に `bfm_fw_reset()` が 1 回呼ぶ。",
-      "summary": "使っている全部のポートについて、装置そのものの設定空間から Command・cache line と latency・BAR(0x10〜0x24 の 6 つ)・Device Control(FLR のビットを除く)・Link Control(Link Disable・Retrain を除く)・Device Control 2 を `s_rst.dev[]` に覚える。`method` が Secondary Bus Reset なら上流のポートの Bridge Control の SBR を、そうでなければ Link Control の Link Disable を立て、時刻を覚えて `L_HOLD` にする。",
+      "summary": "使っている全部のポートについて、装置そのものの設定空間から Command・cache line と latency・BAR(0x10〜0x24 の 6 つ)・Device Control(FLR のビットを除く)・Link Control(Link Disable・Retrain を除く)・Device Control 2 を `s_rst.dev[]` に覚える。`method` が Secondary Bus Reset なら上流のポートの Bridge Control の SBR(Secondary Bus Reset の略) を、そうでなければ Link Control の Link Disable を立て、時刻を覚えて `L_HOLD` にする。",
       "args": {"d": "リセットを頼まれたポートの装置(この上流のポートでリンクを落とす)", "method": "リンクの落とし方(MFRL の pci_reset_req_method。`BFM_RESET_LINK_DISABLE` / `BFM_RESET_HOT_RESET`)"},
       "ret": "なし",
       "pre": "`bfm_pci_reset_check()` が通り、MFRL に level 3 を書き、全部のポートを止めて(Bus Master を落として)あること。",
@@ -332,7 +332,7 @@
       "args": {"q": "ポートの番号"},
       "ret": "なし",
       "pre": "`s_rst.dev[q].pcie` が 0 でない(覚えてある)こと。設定空間が読めるようになっていること。",
-      "notes": "* cache line・latency は下位 16bit だけを書く(BIST を動かさない)。\n* Device Control・Link Control・Command の上位 16bit(状態。1 を書くと消えるビットがある)は 0 を書いて触らない。",
+      "notes": "* cache line・latency は下位 16bit だけを書く(BIST(Built-In Self Test の略) を動かさない)。\n* Device Control・Link Control・Command の上位 16bit(状態。1 を書くと消えるビットがある)は 0 を書いて触らない。",
       "flow": [
         {"call": "bfm_port_pci_hw_write32() で BAR 6 つを書く"},
         {"call": "bfm_port_pci_hw_write32() で cache line と latency・Device Control・Link Control・Device Control 2 を書く"},
@@ -342,7 +342,7 @@
     {
       "func": "bfm_pci_reset_step",
       "purpose": "カードのリセットの後半(リンクを戻し、カードが立ち上がるのを待ち、消えた設定を戻す)を、回って待たずに少しずつ進める状態機械。`bfm_fw_reset()` が `BFM_INPROGRESS` でなくなるまで呼び続ける。",
-      "summary": "`L_HOLD`: 落としてから 500ms(Secondary Bus Reset なら 2ms)たったら、上流のポートの Link Disable / SBR を戻す。`L_LINK`: 上流のポートが Link Active を報告できるなら、Link Status の DLLLA が立つまで待ち(2 秒で時間切れ)、報告できなければ 1 秒待つ。`L_SETTLE`: 100ms 待つ。`L_READY`: 覚えた全部のポートのベンダ ID が読めるまで待ち(2 秒で時間切れ)、`rst_restore()` で設定空間を戻し、かかった時間を表示する。",
+      "summary": "`L_HOLD`: 落としてから 500ms(Secondary Bus Reset なら 2ms)たったら、上流のポートの Link Disable / SBR を戻す。`L_LINK`: 上流のポートが Link Active を報告できるなら、Link Status の DLLLA(Data Link Layer Link Active の略) が立つまで待ち(2 秒で時間切れ)、報告できなければ 1 秒待つ。`L_SETTLE`: 100ms 待つ。`L_READY`: 覚えた全部のポートのベンダ ID が読めるまで待ち(2 秒で時間切れ)、`rst_restore()` で設定空間を戻し、かかった時間を表示する。",
       "args": {"d": "リセットを頼まれたポートの装置"},
       "ret": "`BFM_INPROGRESS`: 途中(もう一度呼ぶと先へ進む)。`BFM_OK`: 済んだ。`BFM_E_TIMEOUT`: リンクが上がらない・設定空間が読めない(理由を表示する)。",
       "pre": "`bfm_pci_reset_begin()` の後。",

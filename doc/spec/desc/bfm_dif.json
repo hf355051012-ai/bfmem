@@ -1,6 +1,6 @@
 {
   "file": "src/bfm_dif.c",
-  "summary": "T10-DIF(512 + 8 バイトのブロック)をつけた転送。入る側の形のブロックを出る側の形に変えて運ぶ。write は自分のメモリが入る側・相手のメモリが出る側、read はその反対。\n\n起動(`bfm_dif_write_start()` / `bfm_dif_read_start()`)と完了確認(`bfm_dif_poll()` / `bfm_dif_wait()`)を分けてある。`bfm_dif_write()` / `bfm_dif_read()` は、起動して `bfm_dif_wait()` で待つもの。接続ごとに DIF 用の中継バッファ(`g_bfm_dif_buf_size`)を 2 面に分け、全体を 1 面に入るブロック数ずつの分に切って、分 i を面 i % 2 で運ぶ。2 つの分までを同時に出しておき、片方を NIC が運ぶ間に、もう片方を CPU が用意・検査する(`issue()` が出し、`finish()` が仕上げ、`progress()` がそれを回す)。転送が進むのは `bfm_dif_poll()` / `bfm_dif_wait()` の中だけ。1 つの接続で同時に動かせる DIF の転送は 1 本。\n\n* `BFM_DIF_SW`(オフロードなし): CPU が中継バッファの面で形を変える。CRC は、CPU が PCLMULQDQ を持てば(`g_bfm_dif_clmul` が 1 のとき)キャリーなし乗算で 16 バイトずつ畳み込み、持たなければ 8 バイトずつ表を引く。どの装置でも使える。\n* `BFM_DIF_HW`(オフロードあり): NIC の署名オフロード。Linux の `IB_WR_REG_MR_INTEGRITY` と同じ手順で、(前に使っていれば MKey を空きに戻す UMR)→ 署名つき MKey を張る UMR(KLM か 520 バイトおきの strided block と BSF)→ SET_PSV × 2 → 署名つき MKey を手元のバッファとした RDMA を出す。接続・面ごとの MKey と PSV は、ポートの立ち上げ(`bfm_dev_step()` の `D_DIF`)のときに `bfm_dif_init_step()` で作っておく(状態はポートごとの `s_di[]`。FW のコマンドの完了を待つところでは `BFM_INPROGRESS` を返す状態機械。`D_START` → `D_PSV` ⇄ `D_MKEY` → `D_DONE`)。検査の誤りは SIG_ERR の CQE で知り、CQE の MKey でどちらの面の誤りかを見分ける(`poll_one()` が面ごとに覚える)。署名の資源を用意できたかはポートごと(`s_hw[]`)に持ち、`BFM_DIF_HW` の転送はその接続のポートで用意できていれば使える。署名の資源の表と転送の状態は接続の表の番号(`c->index`)で引く。UMR・RDMA に使う lkey・PD・UMR の fence は、接続のポートの装置 `c->dev` のもの。**ConnectX-4 Lx には署名オフロード(`sho`)が無いので、実機では確かめていない**(ConnectX-7 を想定して Linux の作りに合わせた)。",
+  "summary": "T10-DIF(512 + 8 バイトのブロック)をつけた転送。入る側の形のブロックを出る側の形に変えて運ぶ。write は自分のメモリが入る側・相手のメモリが出る側、read はその反対。\n\n起動(`bfm_dif_write_start()` / `bfm_dif_read_start()`)と完了確認(`bfm_dif_poll()` / `bfm_dif_wait()`)を分けてある。`bfm_dif_write()` / `bfm_dif_read()` は、起動して `bfm_dif_wait()` で待つもの。接続ごとに DIF 用の中継バッファ(`g_bfm_dif_buf_size`)を 2 面に分け、全体を 1 面に入るブロック数ずつの分に切って、分 i を面 i % 2 で運ぶ。2 つの分までを同時に出しておき、片方を NIC が運ぶ間に、もう片方を CPU が用意・検査する(`issue()` が出し、`finish()` が仕上げ、`progress()` がそれを回す)。転送が進むのは `bfm_dif_poll()` / `bfm_dif_wait()` の中だけ。1 つの接続で同時に動かせる DIF の転送は 1 本。\n\n* `BFM_DIF_SW`(オフロードなし): CPU が中継バッファの面で形を変える。CRC は、CPU が PCLMULQDQ(carry-less multiplication quadword の略。CRC の計算に使える x86 の命令) を持てば(`g_bfm_dif_clmul` が 1 のとき)キャリーなし乗算で 16 バイトずつ畳み込み、持たなければ 8 バイトずつ表を引く。どの装置でも使える。\n* `BFM_DIF_HW`(オフロードあり): NIC の署名オフロード。Linux の `IB_WR_REG_MR_INTEGRITY` と同じ手順で、(前に使っていれば MKey を空きに戻す UMR)→ 署名つき MKey を張る UMR(KLM か 520 バイトおきの strided block と BSF)→ SET_PSV × 2 → 署名つき MKey を手元のバッファとした RDMA を出す。接続・面ごとの MKey と PSV は、ポートの立ち上げ(`bfm_dev_step()` の `D_DIF`)のときに `bfm_dif_init_step()` で作っておく(状態はポートごとの `s_di[]`。FW のコマンドの完了を待つところでは `BFM_INPROGRESS` を返す状態機械。`D_START` → `D_PSV` ⇄ `D_MKEY` → `D_DONE`)。検査の誤りは SIG_ERR の CQE で知り、CQE の MKey でどちらの面の誤りかを見分ける(`poll_one()` が面ごとに覚える)。署名の資源を用意できたかはポートごと(`s_hw[]`)に持ち、`BFM_DIF_HW` の転送はその接続のポートで用意できていれば使える。署名の資源の表と転送の状態は接続の表の番号(`c->index`)で引く。UMR・RDMA に使う lkey・PD・UMR の fence は、接続のポートの装置 `c->dev` のもの。ConnectX-4 Lx には署名オフロード(`sho`)が無い。ConnectX-4(MT27700、FW 12)で確かめた(ConnectX-7 を想定して Linux の作りに合わせた)。",
   "functions": [
     {
       "func": "crc_table_init",
@@ -49,8 +49,8 @@
     },
     {
       "func": "cpu_has_clmul",
-      "purpose": "CRC16 を PCLMULQDQ 命令で速く求められるかを決めるために、CPU がその命令(と組で使う SSSE3)を持つかを調べる関数。`crc_ready()` が一度だけ呼び、持たない CPU では表の方法を使う。",
-      "summary": "CPU が PCLMULQDQ(CPUID 1 の ecx[1])と SSSE3(ecx[9])の両方を持つかを、コンパイラの `<cpuid.h>` の `__get_cpuid()` で確かめる。",
+      "purpose": "CRC16 を PCLMULQDQ 命令で速く求められるかを決めるために、CPU がその命令(と組で使う SSSE3(Supplemental Streaming SIMD Extensions 3 の略。x86 の命令の拡張))を持つかを調べる関数。`crc_ready()` が一度だけ呼び、持たない CPU では表の方法を使う。",
+      "summary": "CPU が PCLMULQDQ(CPUID(CPU identification の略。CPU の種類と機能を調べる x86 の命令) 1 の ecx[1])と SSSE3(ecx[9])の両方を持つかを、コンパイラの `<cpuid.h>` の `__get_cpuid()` で確かめる。",
       "args": {},
       "ret": "1: 両方ある。0: どちらかが無いか、CPUID 1 が読めない。",
       "pre": "特になし。",
@@ -147,7 +147,7 @@
       "args": {"p": "データ", "len": "バイト数"},
       "ret": "CRC16 の値(どちらの方法でも同じ)。",
       "pre": "特になし。",
-      "notes": "* 表と定数は `crc_ready()` で一度だけ作る(複数のコアから同時に呼ばれてもよい)。\n* DIF では 1 ブロックのデータ 512 バイトに使う。512 バイトあたり、OptiPlex(i3-8100)で 183ns → 42ns、Precision(Xeon W-2245)で 146ns → 32ns(`bfmem_test crc`)。",
+      "notes": "* 表と定数は `crc_ready()` で一度だけ作る(複数のコアから同時に呼ばれてもよい)。\n* DIF では 1 ブロックのデータ 512 バイトに使う。512 バイトあたり、OptiPlex(試験に使った Dell のデスクトップ機。i3-8100)で 183ns → 42ns、Precision(試験に使った Dell のワークステーション。Xeon W-2245)で 146ns → 32ns(`bfmem_test crc`)。",
       "flow": [
         {"call": "crc_ready() を呼ぶ"},
         {"if": "s_crc_use_clmul かつ len >= 64 ?", "then": [
@@ -248,7 +248,7 @@
     {
       "func": "sw_block",
       "purpose": "CPU で形を変える方法(`BFM_DIF_SW`)で、1 ブロックごとに PI を検査し、送り先の形(PI の付け外し・tag の置き換え)に変えるための関数。write では送る前に `issue()` が、read では受けた後に `finish()` が使う。",
-      "summary": "SW: 1 ブロックを入る側の形 `in` から出る側の形 `out` に変える。入る側に PI があれば、`check` の指定どおりに guard(CRC)・ref tag(`in_ref + i`)・app tag の順に検査する。出る側の PI は NIC の署名オフロードと同じ決め方で作る: guard は入る側にあれば写し、無ければ計算する。app tag・ref tag は、入る側に PI があり値が同じなら入る側のバイトを写し、違えば新しい値(ref tag は `out_ref + i`)を書く。",
+      "summary": "SW(software の略): 1 ブロックを入る側の形 `in` から出る側の形 `out` に変える。入る側に PI があれば、`check` の指定どおりに guard(CRC)・ref tag(`in_ref + i`)・app tag の順に検査する。出る側の PI は NIC の署名オフロードと同じ決め方で作る: guard は入る側にあれば写し、無ければ計算する。app tag・ref tag は、入る側に PI があり値が同じなら入る側のバイトを写し、違えば新しい値(ref tag は `out_ref + i`)を書く。",
       "args": {"p": "入る側・出る側の形", "in": "入る側のブロック", "out": "出る側のブロックを書く先(`in` と同じでもよい)", "i": "先頭からのブロックの番号", "e": "誤りの情報を入れる先(NULL でもよい)"},
       "ret": "`BFM_OK`。`BFM_E_DIF`: 検査で誤りを見つけた(`e` に入れる)。",
       "pre": "特になし。",
@@ -303,11 +303,11 @@
     {
       "func": "build_umr",
       "purpose": "NIC の署名オフロード(`BFM_DIF_HW`)で転送するときに、中継バッファの面と相手のメモリの間でブロックの形を NIC に変えさせるための、署名つき MKey を張る要求(UMR)を組む関数。`hw_post()` が分ごとに使う。",
-      "summary": "署名つき MKey を張る UMR の WQE(4 WQEBB = 256 バイト)を組む。メモリ側 = 中継バッファの面(write では入る側、read では出る側)、ワイヤ側 = 相手のメモリ。\n\n* [0..15] 制御(UMR、fence = `c->dev->umr_fence`、imm = MKey)\n* [16..63] UMR の制御: flags = inline | 空きを確かめる、変換 4 octword、BSF 4 octword、mkey_mask(Linux の `sig_mkey_mask()`)\n* [64..127] MKey: KLM・LR / LW / UMR_EN、REMOTE_INVAL・sigerr の印・BSF あり・PD、長さ = メモリ側のバイト数\n* [128..191] 変換: メモリ側に PI が無ければ KLM 1 個、あれば 520 バイトおきの strided block(データ 512 と PI 8 の 2 項目)\n* [192..255] BSF: basic(検査するバイト、同じ形なら写すバイト、ブロックの大きさ 512、データのバイト数、PSV)・ext(0)・ワイヤ側とメモリ側の inline",
+      "summary": "署名つき MKey を張る UMR の WQE(4 WQEBB = 256 バイト)を組む。メモリ側 = 中継バッファの面(write では入る側、read では出る側)、ワイヤ側 = 相手のメモリ。\n\n* [0..15] 制御(UMR、fence = `c->dev->umr_fence`、imm = MKey)\n* [16..63] UMR の制御: flags = inline | 空きを確かめる、変換 4 octword、BSF 4 octword、mkey_mask(Linux の `sig_mkey_mask()`)\n* [64..127] MKey: KLM・LR(local read の略) / LW(local write の略) / UMR_EN、REMOTE_INVAL・sigerr の印・BSF あり・PD、長さ = メモリ側のバイト数\n* [128..191] 変換: メモリ側に PI が無ければ KLM 1 個、あれば 520 バイトおきの strided block(データ 512 と PI 8 の 2 項目)\n* [192..255] BSF: basic(検査するバイト、同じ形なら写すバイト、ブロックの大きさ 512、データのバイト数、PSV)・ext(0)・ワイヤ側とメモリ側の inline",
       "args": {"c": "接続", "s": "その接続の署名の資源", "w": "WQE を組む作業域(256 バイト)", "p": "入る側・出る側の形", "is_read": "1 = read、0 = write", "k": "ブロック数", "first": "全体の中での最初のブロックの番号(ref tag に足す)", "va": "中継バッファの面の先頭(DMA のアドレス)"},
       "ret": "なし",
       "pre": "特になし。",
-      "notes": "* 写すバイト(copy_byte_mask)は Linux の `mlx5_set_bsf()` と同じく、両側に PI があるとき、guard は常に、app tag・ref tag は両側の値が同じときだけ。\n* ConnectX-4 Lx に署名オフロードが無いため、実機では確かめていない。",
+      "notes": "* 写すバイト(copy_byte_mask)は Linux の `mlx5_set_bsf()` と同じく、両側に PI があるとき、guard は常に、app tag・ref tag は両側の値が同じときだけ。\n* ConnectX-4(MT27700、FW 12)で確かめた(2026-11-27)。ConnectX-4 Lx には署名オフロードが無い。",
       "flow": [
         {"do": "mem_pi・wire_pi・mem_app・wire_app・mem_ref・wire_ref を is_read で決める(ref は first を足す)"},
         {"do": "w を 0 で埋める"},
@@ -367,11 +367,11 @@
     {
       "func": "hw_post",
       "purpose": "署名オフロード(`BFM_DIF_HW`)で、転送の 1 つの分を NIC に運ばせるための関数。`issue()` が使う。待たずに戻るので、NIC が運ぶ間に CPU はもう一方の面を扱える。",
-      "summary": "HW: 中継バッファの面 `si` の `k` ブロック(メモリ側の形、先頭 `va`)と、相手の公開メモリ + `off`(ワイヤ側の形)の間で、署名オフロードを通して運ぶ WQE を出す(待たない)。(前に張っていれば MKey を空きに戻す UMR)→ 張る UMR → SET_PSV(メモリ側・ワイヤ側)→ RDMA(手元 = 署名つき MKey のアドレス 0、fence = INITIATOR_SMALL、完了通知あり)。",
+      "summary": "HW(hardware の略): 中継バッファの面 `si` の `k` ブロック(メモリ側の形、先頭 `va`)と、相手の公開メモリ + `off`(ワイヤ側の形)の間で、署名オフロードを通して運ぶ WQE を出す(待たない)。(前に張っていれば MKey を空きに戻す UMR)→ 張る UMR → SET_PSV(メモリ側・ワイヤ側)→ RDMA(手元 = 署名つき MKey のアドレス 0、fence = INITIATOR_SMALL、完了通知あり)。",
       "args": {"c": "接続", "si": "面の番号(0 か 1)。その面の署名つき MKey と PSV を使う", "p": "入る側・出る側の形", "is_read": "1 = read、0 = write", "off": "相手の公開メモリの先頭からのオフセット", "k": "ブロック数", "first": "全体の中での最初のブロックの番号", "va": "中継バッファの面の先頭(DMA のアドレス)"},
       "ret": "`BFM_OK`: 出した。そのほか `bfm_ops_post()` の戻り値。",
       "pre": "`bfm_dif_hw_supported()` が 1。write なら面にメモリ側の形のデータを置いてあること。その面の前の分が済んでいること。",
-      "notes": "* 手元の長さは Linux の `rdma_rw_ctx_signature_init()` と同じく、データ + (両側に PI があれば PI)。\n* 面ごとに MKey と PSV を持つので、2 つの面の分を同時に出しておける。\n* 検査の誤りは、RDMA の完了の前に SIG_ERR の CQE で来る(`finish()` が見る)。\n* ConnectX-4 Lx に署名オフロードが無いため、実機では確かめていない。",
+      "notes": "* 手元の長さはワイヤ側のバイト数(ワイヤに PI があれば k × 520、無ければ k × 512)。HW はこの長さから包みの数を決めるので、Linux の `rdma_rw_ctx_signature_init()` と同じ「データ + (両側に PI があれば PI)」にすると、メモリ側に PI が無くワイヤ側にある write(INSERT)で、各面の最後の包み(PI で増えた分)が出ない(ConnectX-4 で確認)。\n* 面ごとに MKey と PSV を持つので、2 つの面の分を同時に出しておける。\n* 検査の誤りは、RDMA の完了の前に SIG_ERR の CQE で来る(`finish()` が見る)。\n* ConnectX-4(MT27700、FW 12)で確かめた(2026-11-27)。ConnectX-4 Lx には署名オフロードが無い。",
       "flow": [
         {"do": "s = &s_sig[c->index][si]。mem_pi・wire_pi を is_read で決める"},
         {"if": "s->used ?", "then": [
@@ -390,7 +390,7 @@
         {"call": "build_psv(c, w, s->psv_wire, wire_pi, ワイヤ側の app, ワイヤ側の ref + first) を呼ぶ"},
         {"call": "rc = bfm_ops_post(c, w, 1) を呼ぶ"},
         {"if": "rc != BFM_OK ?", "then": [{"return": "rc"}]},
-        {"do": "len = k × 512 + (mem_pi && wire_pi ? k × 8 : 0)"},
+        {"do": "len = k × (wire_pi ? 520 : 512)(ワイヤ側のバイト数)"},
         {"call": "bfm_ops_build_rdma(c, w, is_read, off, s->mkey, 0, len, MLX5_FENCE_SMALL) を呼ぶ"},
         {"call": "bfm_ops_post(c, w, 1) を呼ぶ"},
         {"return": "bfm_ops_post() の戻り値"}
@@ -459,7 +459,7 @@
       "args": {"c": "接続", "j": "その接続の転送"},
       "ret": "`BFM_OK`。`BFM_E_DIF`: この分で検査の誤り(`j->err` に中身。前に失敗していなければ)。",
       "pre": "その分の RDMA が済んでいること(`sq_done` が `end_pc` に届いた)。",
-      "notes": "* 誤りの位置(署名つき MKey の中のバイト)は 520 で割ってブロックにする(Linux の iSER と同じ)。分のブロック数を超えれば最後のブロックにする。\n* 誤りの種類は guard → ref tag → app tag の順に syndrome を見る。\n* 面の誤りの記録(`c->sig[si]`)は見た後に消す。",
+      "notes": "* 誤りの位置(署名つき MKey の中のバイト)は 520 で割ってブロックにする(Linux の iSER(iSCSI Extensions for RDMA の略。iSCSI は SCSI を IP の上で使う規格) と同じ)。分のブロック数を超えれば最後のブロックにする。\n* 誤りの種類は guard → ref tag → app tag の順に syndrome を見る。\n* 面の誤りの記録(`c->sig[si]`)は見た後に消す。",
       "flow": [
         {"do": "si = completed % BFM_DIF_SLOTS、pc = &j->pc[si]、rc = BFM_OK"},
         {"call": "buf = slot_buf(c, si) を呼ぶ"},
@@ -630,7 +630,7 @@
     },
     {
       "func": "bfm_dif_hw_supported",
-      "purpose": "アプリケーションが、NIC の署名オフロード(`BFM_DIF_HW`)を指定できるかを確かめるための関数。使えないときは CPU で形を変える `BFM_DIF_SW` を使う。ポートの立ち上げが済む前は、使えないと答える。",
+      "purpose": "アプリケーションが、NIC の署名オフロード(`BFM_DIF_HW`)を指定できるかを確かめるための関数。使えないときは CPU(Central Processing Unit の略。プロセッサ) で形を変える `BFM_DIF_SW` を使う。ポートの立ち上げが済む前は、使えないと答える。",
       "summary": "`BFM_DIF_HW` を使えるかを返す。使う(`g_bfm_dev[p].used` が 0 でない)全部のポートで署名の資源を用意できた(`s_hw[p]` が 0 でない)ときだけ 1。",
       "args": {},
       "ret": "1: 使う全部のポートで使える。0: 使えないポートがある(装置に署名オフロードが無い、または資源を作れなかった)、または使うポートが無い(`bfm_run()` で立ち上げる前など)。",
@@ -761,7 +761,7 @@
     },
     {
       "func": "bfm_dif_write",
-      "purpose": "アプリケーションが、T10-DIF の保護情報(PI)を検査・付け替え・付加・削除しながら、相手の公開メモリへブロックを書くための関数。終わるまで待ってから結果を返す(待たずに始めるには `bfm_dif_write_start()`)。",
+      "purpose": "アプリケーションが、T10-DIF(T10 は SCSI(Small Computer System Interface の略。ディスクなどをつなぐ規格)の規格を決める委員会。512 バイトのブロックごとに 8 バイトの検査用の情報を付け、データの誤りを見つける方式)の保護情報(PI。protection information の略)を検査・付け替え・付加・削除しながら、相手の公開メモリへブロックを書くための関数。終わるまで待ってから結果を返す(待たずに始めるには `bfm_dif_write_start()`)。",
       "summary": "`src` の `nblocks` ブロック(入る側の形)を、T10-DIF の操作 `dif` で形を変えて、相手の公開メモリ + `off` へ書き、終わるまで待つ。`bfm_dif_write_start()` で起動し、`bfm_dif_wait()` で待つ。",
       "args": {"c": "接続", "off": "相手の公開メモリの先頭からのオフセット", "src": "入る側の形のブロックの並び(CHECK・SWAP・DELETE は 520 バイトおき、INSERT は 512 バイトおき)", "nblocks": "ブロック数", "dif": "操作", "err": "誤りの情報を入れる先(NULL でもよい)"},
       "ret": "`BFM_OK`。`BFM_E_DIF`: 検査の誤り。そのほか `bfm_dif_write_start()`・`bfm_dif_wait()` の戻り値(前の転送が終わっていなければ `BFM_E_BUSY`)。",

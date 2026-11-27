@@ -1,19 +1,19 @@
 == ConnectX(mlx5)の仕様の要点
 
-bfmem が使う範囲の ConnectX の仕様をまとめる。値はソース(`src/bfm_internal.h`・`src/mlx5_*.c`・`src/bfm_ops.c`・`src/bfm_pci.c`)に
+bfmem が使う範囲の ConnectX の仕様をまとめる。mlx5 は、ConnectX-4 以降を扱う Linux のドライバの名前で、その世代の ConnectX の呼び名にも使う。値はソース(`src/bfm_internal.h`・`src/mlx5_*.c`・`src/bfm_ops.c`・`src/bfm_pci.c`)に
 書いてあるものと同じで(FW の更新とカードのリセットは `src/bfm_fw.c`・`src/bfm_core.c`)、もとは Linux の mlx5 のヘッダ(`include/linux/mlx5/mlx5_ifc.h`・`device.h`・`qp.h`)と、
-Linux の mlx5_core / mlx5_ib の手順。実機で確かめたのは ConnectX-4 Lx だけ(FW 14.29 と 14.32)。
+Linux の mlx5_core / mlx5_ib(ConnectX-4 以降の Linux のドライバ。mlx5_ib はその RDMA(Remote Direct Memory Access の略。相手のメモリを相手の CPU を通さずに読み書きすること)の部分)の手順。実機で確かめたのは ConnectX-4 Lx だけ(FW 14.29 と 14.32)。
 ConnectX-4〜7 の違いへの備えは、この章の最後に書く。
 
-* ConnectX との受け渡しは、*数も構造もすべてビッグエンディアン*(初期化セグメント・コマンド・WQE・CQE・EQE・doorbell record)。
+* ConnectX との受け渡しは、*数も構造もすべてビッグエンディアン*(初期化セグメント・コマンド・WQE・CQE(Completion Queue Element の略。完了の知らせ 1 つ)・EQE(Event Queue Element の略。イベントの知らせ 1 つ)・doorbell record)。
   bfmem は `bfm_wr16be()` などのバイト順の関数で読み書きする。例外は atomic の元の値(<<cx-wqe,WQE と CQE>>)。
-* NIC に渡すアドレスは CPU のポインタの値そのもの(VxWorks は論理 = 物理、Linux は仮想 = IOVA に張る)。
-* 割り込みは使わない。EQ と CQ は arm せず、CPU が見に行く(ポーリング)。
+* NIC に渡すアドレスは CPU のポインタの値そのもの(VxWorks は論理 = 物理、Linux は仮想 = IOVA(I/O Virtual Address の略。装置から見えるアドレス) に張る)。
+* 割り込みは使わない。EQ(Event Queue の略。NIC がイベントの知らせを積むリング) と CQ(Completion Queue の略。NIC が完了の知らせを積むリング) は arm せず、CPU が見に行く(ポーリング)。
   *arm* は、「次に何か来たら知らせて」と NIC に頼む操作。CQ を arm すると、次の CQE を書いたときに NIC が EQ に完了の EQE を出す。
-  EQ を arm すると、次の EQE を書いたときに NIC が割り込み(MSI-X)を上げる。どちらも 1 回知らせるごとに頼み直す。
+  EQ を arm すると、次の EQE を書いたときに NIC が割り込み(MSI-X。Message Signaled Interrupts eXtended の略。PCIe のメッセージで出す割り込み)を上げる。どちらも 1 回知らせるごとに頼み直す。
   bfmem はどちらも頼まないので、CQE を書いても EQE は来ず、EQE を書いても割り込みは来ない。CPU が CQ と EQ のリングの owner を読んで、
   新しい CQE・EQE を見つける。そのため EQ に来るのは、CQ の完了以外のイベント(エラー・リンクの変化・FW のページ要求)だけになる。
-* ConnectX のポート(PCIe の機能)ごとに装置 `bfm_dev_t`(`g_bfm_dev[BFM_MAX_PORT]`)を 1 つ持ち、この章に書く PCIe の設定・FW の起動・コマンド・EQ・GSI は、どれもポートごとに行う。
+* ConnectX のポート(PCIe の機能)ごとに装置 `bfm_dev_t`(`g_bfm_dev[BFM_MAX_PORT]`)を 1 つ持ち、この章に書く PCIe の設定・FW の起動・コマンド・EQ・GSI(General Services Interface の略。接続の確立などの管理のメッセージをやり取りする、決まった番号 1 の QP(Queue Pair の略。送る側と受ける側のキューの組で、通信の端点)) は、どれもポートごとに行う。
 
 [[cx-block]]
 === ブロック図
@@ -26,26 +26,26 @@ image::hw_block.drawio.svg[ConnectX とホストのブロック図]
 [cols="1,3,3",options="header"]
 |===
 |経路 |中身 |bfmem の場所
-|① 設定空間 |装置の確認・FLR・BAR0 の割り当て・Memory Space / Bus Master・MRRS。 +
-カードのリセットでは、上流のポートでリンクを落とし、戻った装置の設定空間を書き戻す |`bfm_pci_setup_step()`(VxWorks は ECAM を直接、Linux は VFIO の設定空間)。 +
+|① 設定空間 |装置の確認・FLR(Function Level Reset の略。PCIe の function 1 つだけのリセット)・BAR0 の割り当て・Memory Space / Bus Master・MRRS(Max Read Request Size の略。装置が 1 回の DMA の読み出しで頼める最大の大きさ)。 +
+カードのリセットでは、上流のポートでリンクを落とし、戻った装置の設定空間を書き戻す |`bfm_pci_setup_step()`(VxWorks は ECAM(Enhanced Configuration Access Mechanism の略。PCIe の設定空間をメモリの番地で読み書きする方式) を直接、Linux は VFIO の設定空間)。 +
 リセットは `bfm_pci_reset_step()`(VxWorks は ECAM、Linux は sysfs の config)
 |② 初期化セグメント |FW の版の確認、FW の初期化の完了待ち、コマンドキューの登録、コマンドのドアベル |`mlx5_hca_init_step()`・`mlx5_cmd_init()`・`mlx5_cmd_run()`
-|③ UAR ページ |WQE のドアベル・BlueFlame(WQE そのものを MMIO で書く)、EQ のドアベル |`post()`・`gsi_send()`・`mlx5_eq_update_ci()`
-|④ DMA(DMA 領域) |CPU が書いて NIC が読むもの: コマンドの入力・メールボックス、WQE(SQ・RQ)、送るデータ、doorbell record。 +
+|③ UAR ページ |WQE のドアベル・BlueFlame(WQE そのものを MMIO(Memory-Mapped I/O の略。装置のレジスタをメモリと同じように読み書きすること) で書く)、EQ のドアベル |`post()`・`gsi_send()`・`mlx5_eq_update_ci()`
+|④ DMA(DMA 領域) |CPU が書いて NIC が読むもの: コマンドの入力・メールボックス、WQE(SQ(Send Queue の略。送る仕事(WQE)を積むリング)・RQ(Receive Queue の略。受信の枠(WQE)を積むリング))、送るデータ、doorbell record。 +
 NIC が書いて CPU が読む(刈り取る)もの: コマンドの出力、CQE、EQE、read で読んだデータ、GSI で受け取ったメッセージ。 +
-FW に渡したページは、NIC が自分の作業域(ICM)として読み書きする(CPU は触らない) |`bfm_mem_alloc()` で切り出した領域
-|⑤ DMA(公開メモリ) |相手の bfmem からの write / read / atomic を、NIC が CPU を通さずに処理する |MKey(rkey)で範囲を決めるだけ
+FW に渡したページは、NIC が自分の作業域(ICM。InfiniHost Context Memory の略。FW が作業域に使うホストのメモリ)として読み書きする(CPU は触らない) |`bfm_mem_alloc()` で切り出した領域
+|⑤ DMA(公開メモリ) |相手の bfmem からの write / read / atomic を、NIC が CPU を通さずに処理する |MKey(Memory Key の略。NIC に使わせるメモリの範囲と権限を指す鍵。ここでは相手に使わせる rkey = remote key)で範囲を決めるだけ
 |===
 
 [[cx-if]]
 === ドライバとのインターフェースの概要
 
-ConnectX は「FW が管理する資源(QP・CQ・EQ・MKey・PD・UAR)」と「ホストのメモリに置くリング」の組で動く。
+ConnectX は「FW が管理する資源(QP・CQ・EQ・MKey・PD(Protection Domain の略。QP と MKey を組にする保護の単位)・UAR)」と「ホストのメモリに置くリング」の組で動く。
 ドライバは次の順に関わる。
 
-. *FW を起こす*: 初期化セグメントでコマンドキューを教え、コマンドで HCA を有効にし、FW が求めるページ(ICM)を渡す(<<cx-boot>>)。
+. *FW を起こす*: 初期化セグメントでコマンドキューを教え、コマンドで HCA(Host Channel Adapter の略。InfiniBand での NIC の呼び名) を有効にし、FW が求めるページ(ICM)を渡す(<<cx-boot>>)。
 . *資源を作る*: コマンド(`CREATE_EQ`・`CREATE_CQ`・`CREATE_QP`・`CREATE_MKEY` など)で作り、番号(qpn・cqn・eqn・MKey)を受け取る。
-  リング(WQ・CQ・EQ)の置き場所はホストのメモリで、コマンドの入力の最後にページ(4KiB)ごとの物理アドレスの表(PAS)を付けて渡す(<<cx-cmd>>)。
+  リング(WQ(Work Queue の略。SQ・RQ のこと)・CQ・EQ)の置き場所はホストのメモリで、コマンドの入力の最後にページ(4KiB)ごとの物理アドレスの表(PAS。physical addresses の略。ページごとの物理アドレスの表)を付けて渡す(<<cx-cmd>>)。
 . *データを出す*: WQE をリングに書いて doorbell record を進め、UAR のドアベル(または BlueFlame)を叩く。
   完了は NIC が CQ のリングに CQE を書いて知らせる(<<cx-qp>>・<<cx-wqe>>)。
 . *イベントを受ける*: エラー・リンクの変化・FW のページ要求は EQ に EQE が来る(<<cx-eq>>)。
@@ -62,7 +62,7 @@ ConnectX は「FW が管理する資源(QP・CQ・EQ・MKey・PD・UAR)」と「
 |コマンドキュー・メールボックス |ホストのメモリ(DMA 領域) |CPU → FW → CPU |FW → CPU |CPU が入力を書いて ownership = 1(持ち主を FW)にし、ドアベルを書く。FW が読んで処理し、出力を書いて ownership = 0 に戻す。CPU が出力を読む
 |FW に渡すページ(ICM) |ホストのメモリ(DMA 領域) |NIC |NIC |CPU は `MANAGE_PAGES` で物理アドレスを渡すだけ。中身は NIC が作業域として読み書きする(返してもらわない)
 |SQ のリング |ホストのメモリ |CPU |NIC |CPU が WQE を積み、doorbell record[1] とドアベル(または BlueFlame)で知らせる。NIC が WQE を読んで実行する(BlueFlame で受けた WQE はリングを読まない)。刈り取ったことは CQE で返る
-|RQ のリング(GSI だけ) |ホストのメモリ |CPU |NIC |CPU が受信の枠(WQE)を積み、doorbell record[0] で知らせる(MMIO のドアベルは無い)。NIC がメッセージを受けたときに WQE を読み、その枠へ書く。RC の QP の RQ は作るが使わない
+|RQ のリング(GSI だけ) |ホストのメモリ |CPU |NIC |CPU が受信の枠(WQE)を積み、doorbell record[0] で知らせる(MMIO のドアベルは無い)。NIC がメッセージを受けたときに WQE を読み、その枠へ書く。RC(Reliable Connected の略。相手と 1 対 1 で、届いたことを確かめながら送る QP の種類) の QP の RQ は作るが使わない
 |CQ のリング |ホストのメモリ |NIC |CPU |NIC が SQ・RQ の完了の CQE を積む。CPU が owner を見て読み、CQ の doorbell record に読んだ数を書いて返す
 |EQ のリング |ホストのメモリ |NIC |CPU |NIC が EQE(イベント)を積む。CPU が owner を見て読み、EQ のドアベル(UAR + 0x048)に読んだ数を書いて返す
 |doorbell record |ホストのメモリ(QP・CQ ごとに 64 バイト) |CPU |NIC |SQ / RQ に積んだ数・CQ から読んだ数。NIC が DMA で読む
@@ -74,17 +74,17 @@ ConnectX は「FW が管理する資源(QP・CQ・EQ・MKey・PD・UAR)」と「
 
 ドライバ(CPU)・ホストのメモリ・ConnectX・相手の間のやり取りを、時間の順に上から下へ並べる。矢印の文字の頭で種類を分ける。
 
-* *MMIO 読み / 書き*: CPU が BAR0(初期化セグメント・UAR ページ)を直接読み書きする。BlueFlame の窓は WC、それ以外は UC。
+* *MMIO 読み / 書き*: CPU が BAR0(初期化セグメント・UAR ページ)を直接読み書きする。BlueFlame の窓は WC(write-combining の略。CPU が書き込みをまとめて出すメモリの種類)、それ以外は UC(uncacheable の略。キャッシュを通さず、書いた順にそのまま出すメモリの種類)。
 * *書く / 読む*(CPU → ホストのメモリ): CPU が普通にメモリを読み書きする。NIC はそれを DMA で読む / NIC が DMA で書いたものを CPU が読む。
 * *DMA 読み / 書き*(ConnectX → ホストのメモリ): NIC がバスマスタとしてホストのメモリを読み書きする。
 * *コマンド X*: 図の「コマンドを 1 つ出す」の段の手順(entry とメールボックスを書く → ドアベル → FW が処理 → 完了を受け取る。完了までは呼ばれるたびに 1 回ずつ見る)をまとめて 1 本の矢印にしたもの。
-* *RoCE v2*: ワイヤ上のパケット(UDP / IPv4 の上の IB の RC)。
+* *RoCE v2*(RoCE は RDMA over Converged Ethernet の略。RDMA を Ethernet の上で行う方式。v2 はその第 2 版): ワイヤ上のパケット(UDP(User Datagram Protocol の略)/ IPv4(Internet Protocol version 4 の略)の上の IB(InfiniBand の略。RDMA のためのネットワークの規格)の RC)。
 * 破線は応答。四角は、その者の中での処理。
 
 .ラダーチャート(FW の起動・コマンド・ページの受け渡し・資源の作成・停止)
 image::hw_ladder_boot.drawio.svg[ラダーチャート(起動・コマンド・資源)]
 
-RQ を使うのは、接続の確立のメッセージ(REQ / REP / BYE)をやり取りする GSI(QP1、UD)だけ。GSI の送受信を次の図に描く
+RQ を使うのは、接続の確立のメッセージ(REQ(request の略。接続の要求) / REP(reply の略。要求への応答) / BYE(切断の知らせ))をやり取りする GSI(QP1、UD(Unreliable Datagram の略。宛先をメッセージごとに決め、届いたかを確かめない QP の種類))だけ。GSI の送受信を次の図に描く
 (掛け側が REQ を送って REP を受ける向き。受け側は REQ を受けて REP を送る、の逆向きで、手順は同じ)。
 GSI の送信は BlueFlame を使わない(UC のドアベル)。
 
@@ -108,7 +108,7 @@ image::hw_ladder_data_peer.drawio.svg[ラダーチャート(データの転送�
 * BlueFlame 無効: CPU は UC のドアベルへ WQE の先頭 8 バイトだけを書く。NIC は SQ のリングから WQE を DMA で読んでから実行するので、
   BlueFlame 有効より DMA の読み出しが 1 往復多い。
 * 221 バイト以上の write は、CPU が送るデータを中継バッファへ写し、WQE の data セグメントで中継バッファを指す。NIC は中継バッファを
-  DMA で読み、経路 MTU(既定 1024 バイト)ごとのパケット(First / Middle / Last)に分けて送る。33 バイト以上の read の応答も同じく
+  DMA で読み、経路 MTU(Maximum Transmission Unit の略。1 つのパケットで送れる最大の大きさ。既定 1024 バイト)ごとのパケット(First / Middle / Last)に分けて送る。33 バイト以上の read の応答も同じく
   MTU ごとに分かれて届き、NIC が 1 つずつ中継バッファへ DMA で書く。1 回に運ぶのは中継バッファ(既定 64KiB)までで、超える分は
   CQE で完了を確かめてから同じ手順を繰り返す。
 * 完了は CQE を CPU が見に行って知る(割り込みは使わない)。CQ の doorbell record は、NIC が CQ の空きを知るためのもの。
@@ -124,8 +124,8 @@ image::hw_ladder_data_peer.drawio.svg[ラダーチャート(データの転送�
 [cols="1,2,4",options="header"]
 |===
 |位置 |名前 |bfmem がすること
-|0x00 |Vendor ID / Device ID |0x15b3 で、ConnectX-4〜7 の PF の Device ID(0x1013〜0x1021)であることを確かめる
-|0x04 |Command(下位 16bit) |BAR0 を測る間は Memory Space(bit1)と Bus Master(bit2)を落とす。最後に Memory Space・Bus Master・INTx Disable(bit10)を立てる。止めるときは Bus Master を落とす。上位 16bit の Status は書いて 1 を消すビットなので 0 を書く
+|0x00 |Vendor ID / Device ID |0x15b3 で、ConnectX-4〜7 の PF(Physical Function の略。PCIe の装置の、本体の function) の Device ID(0x1013〜0x1021)であることを確かめる
+|0x04 |Command(下位 16bit) |BAR0 を測る間は Memory Space(bit1)と Bus Master(bit2)を落とす。最後に Memory Space・Bus Master・INTx(PCI の昔からある、信号線で出す割り込み) Disable(bit10)を立てる。止めるときは Bus Master を落とす。上位 16bit の Status は書いて 1 を消すビットなので 0 を書く
 |0x06 |Status(bit4 = Capabilities List) |PCIe Capability を探す前に確かめる
 |0x10 / 0x14 |BAR0(64bit のメモリ BAR) |64bit のメモリ BAR であることを確かめる。全部 1 を書いて大きさを測り、`g_bfm_bar0_addr` が 0 でなければ下位・上位に書く(種類のビット 3:0 は残す)
 |0x34 |Capabilities Pointer |PCIe Capability(ID 0x10)を探す
@@ -191,8 +191,8 @@ NIC が DMA で読む、ホストのメモリの 64 バイト(QP・CQ ごと)。
 [cols="2,1,4",options="header"]
 |===
 |もの |位置 |中身
-|QP |[0] |RQ に積んだ WQE の数(下位 16bit、BE)
-|QP |[1] |SQ に積んだ WQEBB の数(下位 16bit、BE)。ドアベルを叩く前に書く
+|QP |[0] |RQ に積んだ WQE の数(下位 16bit、BE(big endian の略。上位のバイトを先に置くバイト順))
+|QP |[1] |SQ に積んだ WQEBB(WQE Basic Block の略。WQE の 64 バイトの単位) の数(下位 16bit、BE)。ドアベルを叩く前に書く
 |CQ |[0] |CQ から読んだ CQE の数(consumer counter。下位 24bit、BE)。CQE を 1 個読むごとに書く
 |CQ |[1] |arm の印(bfmem は arm しないので 0 のまま)
 |===
@@ -205,11 +205,11 @@ NIC が DMA で読む、ホストのメモリの 64 バイト(QP・CQ ごと)。
 |===
 |番号 |名前 |bfmem がすること
 |0x7004 |HOST_ENDIANNESS |中身 0 を書く(Linux の mlx5_core と同じ)。HCA の能力を読む前
-|0x5003 |PMTU |ポート 1 の MTU。[4..5] 上限、[8..9] admin_mtu(書く)、[12..13] oper_mtu(今の値)。値はフレーム長(IP の MTU + 22)。`g_bfm_port_mtu` が 0 でなければ書く
-|0x5006 |PAOS |ポート 1 の状態。admin_status = UP(byte 2 = 1)と ase(byte 4 bit7)を書いて上げ、oper_status(byte 3 の下位 4bit)が 1 になるのを待つ(`g_bfm_link_wait_ms`)
-|0x907f |MCAM |FW の更新の前に読む。対応しているレジスタの印(<<cx-fw>>)
-|0x9060 / 0x9061 / 0x9062 / 0x9063 |MCQS / MCQI / MCC / MCDA |FW の更新(<<cx-fw>>)
-|0x9028 |MFRL |カードのリセットの前に level 3 を書く(<<cx-fw>>)
+|0x5003 |PMTU(Port MTU の略) |ポート 1 の MTU。[4..5] 上限、[8..9] admin_mtu(書く)、[12..13] oper_mtu(今の値)。値はフレーム長(IP の MTU + 22)。`g_bfm_port_mtu` が 0 でなければ書く
+|0x5006 |PAOS(Port Administrative and Operational Status の略) |ポート 1 の状態。admin_status = UP(byte 2 = 1)と ase(byte 4 bit7)を書いて上げ、oper_status(byte 3 の下位 4bit)が 1 になるのを待つ(`g_bfm_link_wait_ms`)
+|0x907f |MCAM(Management Capabilities Mask の略) |FW の更新の前に読む。対応しているレジスタの印(<<cx-fw>>)
+|0x9060 / 0x9061 / 0x9062 / 0x9063 |MCQS(Management Component Query Status の略) / MCQI(Management Component Query Information の略) / MCC(Management Component Control の略) / MCDA(Management Component Data Access の略) |FW の更新(<<cx-fw>>)
+|0x9028 |MFRL(Management Firmware Reset Level の略) |カードのリセットの前に level 3 を書く(<<cx-fw>>)
 |===
 
 FW の更新とカードのリセットのレジスタは 16 バイトより長いものがあるので、`src/bfm_fw.c` は自分の作業域で `ACCESS_REG` を組む
@@ -241,13 +241,13 @@ image::hw_boot.drawio.svg[立ち上げの手順]
 * *FW の初期化待ち*: initializing(0x1fc の bit31)が 0 になるまで、呼ばれるたびに読む。コマンドキューを登録する前と後の 2 回(登録の後は 10ms おいてから)。
   ConnectX-7 は FW の起動に長くかかることがあるので、上限は 120 秒にしてある。
 * *ENABLE_HCA*(0x104): この PCI function の HCA を FW の中で有効にする。この後の手順はこれが通っている前提。止めるときの `TEARDOWN_HCA` と対になる。
-* *ISSI*: コマンドの形式の版。`QUERY_ISSI` の応答の byte 108〜111(bit n = 版 n に対応)で版 1 があれば `SET_ISSI` で 1 にする。
+* *ISSI(Interface Step Sequence ID の略)*: コマンドの形式の版。`QUERY_ISSI` の応答の byte 108〜111(bit n = 版 n に対応)で版 1 があれば `SET_ISSI` で 1 にする。
   bfmem のコマンドは版 1 の形で書いてある(版 0 しか無い装置は対応表に無い)。
 * *FW に渡すページ*: 下の「FW に渡すページ」。boot と init の 2 回、`INIT_HCA` の後は EQ の要求に答える。
 * *HOST_ENDIANNESS* と *HCA の能力*: 上の表。能力は `INIT_HCA` の前に決める。
 * *INIT_HCA*(0x102): HCA を動かし始める。この後に資源(EQ・PD・MKey・CQ・QP)を作れる。
-* *ポートと RoCE*: PMTU・PAOS でポートを上げ、vport の roce_en を立て(立てないと `INIT2RTR` が断られる)、GID の表の 0 番に
-  自分の IPv4 から作った GID(::ffff:a.b.c.d)と MAC を入れる(RoCE v2、IPv4)。
+* *ポートと RoCE*: PMTU・PAOS でポートを上げ、vport(virtual port の略。NIC の中の論理的なポート)の roce_en を立て(立てないと `INIT2RTR`(QP を RTR = ready to receive の状態へ進めるコマンド)が断られる)、GID(Global Identifier の略。RoCE での相手のアドレス。IPv4 のアドレスから作る) の表の 0 番に
+  自分の IPv4 から作った GID(::ffff:a.b.c.d)と MAC(Media Access Control の略。Ethernet の装置のアドレス) を入れる(RoCE v2、IPv4)。
 
 ==== FW に渡すページ(ICM)
 
@@ -301,7 +301,7 @@ image::hw_mailbox.drawio.svg[コマンドとメールボックス]
 * メールボックスのブロックは 576 バイト(データ 512 + 後ろに next・ブロックの番号・token・signature)。bfmem は 1KiB おきに 9 個ずつ置くので、
   1 つのコマンドは入力・出力とも 16 + 9 x 512 = 4,624 バイトまで。
 * token・signature は使わない(0 のまま)。
-* 作るコマンドの入力は、16 バイトの頭(オペコード・op_mod など)+ コンテキスト(EQC・CQC・QPC・MKC)+ [272〜] ページの表(PAS。ページごとに 8 バイトの物理アドレス)の形。
+* 作るコマンドの入力は、16 バイトの頭(オペコード・op_mod など)+ コンテキスト(EQC(EQ context の略)・CQC(CQ context の略)・QPC(QP context の略)・MKC(MKey context の略))+ [272〜] ページの表(PAS。ページごとに 8 バイトの物理アドレス)の形。
   応答の [8..11] の下位 24bit に作った番号(qpn・cqn・MKey の上位 24bit など)が入る。
 
 ==== bfmem が使うコマンド
@@ -317,12 +317,12 @@ image::hw_mailbox.drawio.svg[コマンドとメールボックス]
 |0x108 |MANAGE_PAGES |ページを渡す(GIVE)・渡せないと伝える(CANT_GIVE)
 |0x109 |SET_HCA_CAP |能力を書く(general は今の値のまま、atomic はバイト順をホスト順に)
 |0x10a / 0x10b |QUERY_ISSI / SET_ISSI |コマンドの形式の版を 1 にする
-|0x200 / 0x202 |CREATE_MKEY / DESTROY_MKEY |自分用(lkey)・公開用(rkey)・T10-DIF の署名つき MKey
+|0x200 / 0x202 |CREATE_MKEY / DESTROY_MKEY |自分用(lkey = local key)・公開用(rkey)・T10-DIF の署名つき MKey
 |0x301 |CREATE_EQ |EQ を 1 本作る
 |0x400 / 0x401 |CREATE_CQ / DESTROY_CQ |QP ごとに 1 本
 |0x500 / 0x501 |CREATE_QP / DESTROY_QP |GSI(QP1)と、接続ごとの RC
-|0x502 / 0x503 / 0x504 |RST2INIT_QP / INIT2RTR_QP / RTR2RTS_QP |QP の状態を進める
-|0x600 |CREATE_PSV |T10-DIF のオフロード(PSV を 2 つ)
+|0x502 / 0x503 / 0x504 |RST2INIT_QP / INIT2RTR_QP / RTR2RTS_QP |QP の状態を RST(reset)→ INIT(initialized)→ RTR(ready to receive)→ RTS(ready to send)と進める
+|0x600 |CREATE_PSV |T10-DIF のオフロード(PSV(T10-DIF の検査・作成の途中の値を持つ NIC の中の資源。mlx5 の用語) を 2 つ)
 |0x754 / 0x755 |QUERY / MODIFY_NIC_VPORT_CONTEXT |MAC を読む(permanent_address)、roce_en を立てる
 |0x761 |SET_ROCE_ADDRESS |GID の表の 0 番に GID と MAC
 |0x800 |ALLOC_PD |保護ドメイン
@@ -333,8 +333,8 @@ image::hw_mailbox.drawio.svg[コマンドとメールボックス]
 [[cx-fw]]
 === FW の更新とカードのリセット
 
-フラッシュの FW の書き換え(`bfm_fw_update()`)は、FW 自身に書かせる。方式は Linux の mlx5_core + mlxfw と同じで、
-FW の中の更新の手順(FSM)を `ACCESS_REG` のレジスタで進める。書いた FW は、電源の入れ直しか、カードのリセット
+フラッシュの FW の書き換え(`bfm_fw_update()`)は、FW 自身に書かせる。方式は Linux の mlx5_core + mlxfw(Linux の、Mellanox の装置の FW を書き換える部品)と同じで、
+FW の中の更新の手順(FSM。finite state machine の略。状態機械)を `ACCESS_REG` のレジスタで進める。書いた FW は、電源の入れ直しか、カードのリセット
 (`bfm_fw_reset()`)で動き出す。どちらも待たずに進める(FW のコマンド・FSM の状態待ち・リンクの待ちで `BFM_INPROGRESS` を返す)。
 
 ==== 使うレジスタ
@@ -345,7 +345,7 @@ FW の中の更新の手順(FSM)を `ACCESS_REG` のレジスタで進める。�
 |0x907f |MCAM |72 バイト。byte 11 の bit0〜3 = MCQS・MCQI・MCC・MCDA に対応している。byte 18 bit0 = MFRL に対応している。HCA の能力の `mcam_reg` が 1 のときだけ読む
 |0x9060 |MCQS |部品(component)の一覧。16 バイト。[2..3] component_index を入れて読み、[6..7] identifier(1 = FW の像 BOOT_IMG)、byte 0 bit7 last_index_flag(最後の部品)
 |0x9061 |MCQI |部品の情報。頭 24 バイト + 情報。[2..3] component_index、byte 11 info_type(0 = 能力、1 = 版)、[22..23] data_size、byte 0 bit7 read_pending_component(1 = 次の起動の像)。
-能力は 24 バイト目から: [8..11] max_component_size、byte 12 の上位 4bit log_mcda_word_size、[14..15] mcda_max_write_size、byte 16 bit4 match_psid(PSID を確かめる)
+能力は 24 バイト目から: [8..11] max_component_size、byte 12 の上位 4bit log_mcda_word_size、[14..15] mcda_max_write_size、byte 16 bit4 match_psid(PSID(Parameter-Set IDentification の略。ボードの種類を表す番号) を確かめる)
 |0x9062 |MCC |FSM の命令と状態。32 バイト。byte 3 instruction(1 LOCK・2 RELEASE・3 UPDATE_COMPONENT・4 VERIFY_COMPONENT・6 ACTIVATE・8 CANCEL)、[6..7] component_index、[9..11] update_handle、[16..19] component_size。
 読むと byte 14 error_code、byte 15 の下位 4bit control_state(0 IDLE・1 LOCKED・3 DOWNLOAD・4 VERIFY・5 APPLY・6 ACTIVATE)
 |0x9063 |MCDA |部品のデータ。頭 16 バイト + データ。[1..3] update_handle、[4..7] offset、[10..11] size、16 バイト目からデータ(4 バイトずつ、ホスト順の値をビッグエンディアンで)
@@ -370,9 +370,9 @@ byte 5 の上位 3bit pci_reset_req_method(0 = Link Disable、1 = Secondary Bus 
 * 前後で MCQI の版(info_type 1)を読み、今動いている版と次の起動の版を表示する。
 
 MCDA で渡す部品は、配布の .bin(フラッシュ全体の像。ConnectX-4 Lx で 16MB)そのものではない(そのまま渡すと FW が受けない)。
-mstflint が MFA2 を作るとき・MCC で書くときと同じく(`FwExtract4MBImage()`)、像の目次(ITOC。先頭から 4KiB ごとに 64KiB まで探す。
-印は "ITOC" と決まった 12 バイト、頭と欄は 32 バイトで、最初の 7 語の CRC16(多項式 0x100b)を最後の語に持つ)を読み、
-相対番地の欄の終わりまでを渡す。先頭の 16 バイト(印 "MTFW")と、ボードごとの情報(MAC・GUID・VPD など。フラッシュの終わりに
+mstflint(NVIDIA が配る、ConnectX の FW の書き換えなどをする道具)が MFA2(Mellanox Firmware Archive 2 の略。いくつもの FW の像をまとめた配布の形式) を作るとき・MCC で書くときと同じく(`FwExtract4MBImage()`)、像の目次(ITOC(Image Table Of Contents の略。FW の像の目次)。先頭から 4KiB ごとに 64KiB まで探す。
+印は "ITOC" と決まった 12 バイト、頭と欄は 32 バイトで、最初の 7 語の CRC16(16 ビットの CRC。CRC は Cyclic Redundancy Check の略で、データの誤りを見つけるための検査の値。多項式 0x100b)を最後の語に持つ)を読み、
+相対番地の欄の終わりまでを渡す。先頭の 16 バイト(印 "MTFW")と、ボードごとの情報(MAC・GUID(Globally Unique Identifier の略)・VPD(Vital Product Data の略。型番・製造番号などのボードの情報) など。フラッシュの終わりに
 絶対番地で置かれる)を指す device_data の欄は 0xFF にして渡す。印・CRC が合わない(MFA2・zip・壊れたファイル)なら書かない。
 ConnectX-4 Lx の 14.29.1016 では、部品の上限 7MB・MCDA 1 回 128 バイトで、16,744,768 バイトの .bin のうち 4,840,404 バイトを渡す。
 
@@ -395,7 +395,7 @@ Link Disable を 500ms(0)か Secondary Bus Reset を 2ms(1)立てて戻す(`bfm_
 |===
 
 * リセットで設定空間は初期値に戻る(BAR が 0、Max Payload Size が 128)。Max Payload Size を戻さないと、上流のポートより小さいままで、
-  上流からの大きい TLP を受けられない。
+  上流からの大きい TLP(Transaction Layer Packet の略。PCIe の上でやり取りするパケット) を受けられない。
 * カードの全部の function がリセットされるので、OS がもう片方の function を使っていないこと(Linux なら 2 つの PF を両方 vfio-pci にする)。
 * ConnectX-4 Lx では reset_level 0xc8・落とし方 0 で、リンクは 43ms で上がり、立ち上げ直した bfmem に FW が新しい版を返した。
 * MCAM の MFRL の印は ConnectX-4 Lx の 14.29.1016 で 0・14.32.1912 で 1 だった(0 でも MFRL は読み書きできた)。bfmem は MCAM の印を見ずに
@@ -432,7 +432,7 @@ bfmem の QP は 2 種類。どちらも CQ を 1 本持ち、送受信で共有
 |数 |ポートごとに 1 本(`bfm_cm_init_step()` で作る) |接続の枠ごと(`bfm_cm_conn_step()` が確立のときに作り、畳むときに壊す)
 |使い道 |接続の確立(bfmem だけの REQ / REP / BYE)を相手の QP1 へ送る |相手のメモリへの write / read / atomic、T10-DIF
 |SQ |64 WQEBB(UD の SEND は 1 個 2 WQEBB) |256 WQEBB(16KiB)
-|RQ |256 x 16B。受信の枠(128 バイト = GRH 40 + メッセージ)を 128 個投稿しておく |256 x 16B(使わない)
+|RQ |256 x 16B。受信の枠(128 バイト = GRH(Global Route Header の略。IB のパケットの、GID の宛先を持つ頭) 40 + メッセージ)を 128 個投稿しておく |256 x 16B(使わない)
 |CQ |256 CQE |256 CQE
 |UAR |1 つ |接続の枠ごとに 1 つ(BlueFlame の窓を接続ごとに持つ)
 |===
@@ -457,20 +457,20 @@ image::hw_qp.drawio.svg[QP の持ち方]
 |[5..7] |pd |`ALLOC_PD` の番号
 |[8] |mtu(bit7:5)・log_msg_max(bit4:0) |経路 MTU(3 = 1024 など)、20
 |[9] / [10] |log_rq_size / log_sq_size(bit7:3) |RC は 8 / 8、GSI は 8 / 6
-|[11] |ts_format(bit7:6)・rlky(bit4) |RoCE の能力に合わせる / RST2INIT で rlky
+|[11] |ts_format(bit7:6。ts は time stamp)・rlky(bit4。reserved lkey の略。予約の lkey 0 を使えるようにする) |RoCE の能力に合わせる / RST2INIT で rlky
 |[13..15] |uar_page |その QP の UAR
-|[21..23] |remote_qpn |相手の QPN(INIT2RTR)
+|[21..23] |remote_qpn |相手の QPN(QP number の略。INIT2RTR で書く)
 |[24..67] |primary_address_path |[24+8] ack_timeout(bit7:3)、[24+9] 送り元の GID の番号(0)、[24+11] hop_limit(64)、[24+16..31] 相手の GID、[24+34..35] UDP の送信元ポート、[24+37] vhca_port_num(1)、[24+38..43] 相手の MAC
 |[113] |log_sra_max(bit7:5)・retry_count(bit2:0) |出せる read / atomic の数(自分の能力と相手が受け付ける数の小さいほう)、`g_bfm_retry_count`
-|[114] |rnr_retry(bit7:5)・fre(bit3) |7(無限)/ RC は fre(UMR を出せる。T10-DIF のオフロード)
-|[121..123] |next_send_psn |相手が名乗った PSN(RTR2RTS)
+|[114] |rnr_retry(bit7:5。RNR は receiver not ready の略。相手に受信の枠が無いときに送り直す回数)・fre(bit3。fast registration enable の略) |7(無限)/ RC は fre(UMR(User-mode Memory Registration の略。MKey の中身を WQE で書き換える操作) を出せる。T10-DIF のオフロード)
+|[121..123] |next_send_psn |相手が名乗った PSN(Packet Sequence Number の略。パケットの通し番号。RTR2RTS で書く)
 |[125..127] / [157..159] |cqn_snd / cqn_rcv |同じ CQ
 |[145] |log_rra_max(bit7:5)・atomic_mode(bit3:0) |受け付ける read / atomic の数(最大 16)/ 能力から決めた atomic_mode
-|[146] |rre・rwe・rae(bit7・6・5) |相手からの read・write・atomic を許す(RTR2RTS)
+|[146] |rre・rwe・rae(remote read / write / atomic enable の略。bit7・6・5) |相手からの read・write・atomic を許す(RTR2RTS)
 |[148] |min_rnr_nak |12
 |[149..151] |next_rcv_psn |自分が名乗った PSN(INIT2RTR)
 |[160..167] |dbr_addr |doorbell record のアドレス
-|[168..171] |q_key |GSI は 0x80010000
+|[168..171] |q_key(queue key の略。UD の受け側が受け付ける鍵)|GSI は 0x80010000
 |[198] |cs_req |0x11 = 32 バイトまでの read / atomic の応答を CQE に書かせる(scatter to CQE)
 |===
 
@@ -480,7 +480,7 @@ image::hw_qp.drawio.svg[QP の持ち方]
 |===
 |コマンド |RC |注意
 |RST2INIT_QP |pd・rlky・ポート番号 |*rre / rwe / rae を入れると ConnectX-4 の FW は BAD_PARAM で断る*。GSI は q_key も入れる
-|INIT2RTR_QP |経路 MTU・相手の QPN・next_rcv_psn・log_rra_max・アドレス(相手の GID・MAC・UDP の送信元ポート) |*log_rra_max はここで入れる*(RTR2RTS で書いても FW は保持しない)。optpar に rre・rae・rwe・pkey
+|INIT2RTR_QP |経路 MTU・相手の QPN・next_rcv_psn・log_rra_max・アドレス(相手の GID・MAC・UDP の送信元ポート) |*log_rra_max はここで入れる*(RTR2RTS で書いても FW は保持しない)。optpar(optional parameters の略。この遷移で書く欄の印)に rre・rae・rwe・pkey(partition key の略)
 |RTR2RTS_QP |ack_timeout・retry_count・rnr_retry・next_send_psn・log_sra_max・権限(rre / rwe / rae)・atomic_mode・pm_state |atomic_mode を付けて断られたら、付けずにもう一度出す(相手からの atomic は受けない)
 |===
 
@@ -504,7 +504,7 @@ bfmem の WQE は 256 バイト(4 WQEBB = BlueFlame の窓 1 面)まで。
 |データ |16 |[0..3] 長さ、[4..7] lkey、[8..15] 自分の側のアドレス(中継バッファ)
 |inline |4 + データ |[0..3] 0x80000000 OR 長さ、[4〜] データ(WQE に埋め込む。bfmem は 220 バイトまで)
 |atomic(8 バイト) |16 |[0..7] swap / add、[8..15] compare
-|atomic(4 バイト、拡張) |16 |CAS: swap・compare・swap_mask・compare_mask(各 4 バイト)。FAA: add・field_boundary(0)。制御の opmod = 0x08
+|atomic(4 バイト、拡張) |16 |CAS(compare-and-swap の略): swap・compare・swap_mask・compare_mask(各 4 バイト)。FAA(fetch-and-add の略): add・field_boundary(0)。制御の opmod = 0x08
 |UD の宛先(GSI) |48 |[0..3] q_key、[8..11] 0x80000000 OR 宛先の QPN(1)、[14..15] UDP の送信元ポート、[20..25] 相手の MAC、[27] hop_limit、[28..31] GRH あり・送り元の GID の番号、[32..47] 相手の GID
 |===
 
@@ -547,7 +547,7 @@ CQE は 64 バイト。
 ==== MKey と PD
 
 * PD は 1 つ(`ALLOC_PD`)。MKey・QP・PSV はこれに属する。
-* MKey は PA モード(物理アドレスをそのまま使う。変換の表を持たない)で 2 つ作る:
+* MKey は PA(physical address の略) モード(物理アドレスをそのまま使う。変換の表を持たない)で 2 つ作る:
 ** lkey: 自分のメモリ全部(length64、ローカルの読み書き)。WQE のデータのセグメントに書く。
 ** rkey: 公開メモリ(`g_bfm_mr_base` から `g_bfm_mr_size`。相手からの read / write / atomic とローカルの読み書きを許す)。
    鍵の下位 8bit(mkey_7_0)は起動のたびに時刻から決める。
@@ -563,5 +563,5 @@ CQE は 64 バイト。
 * num_vhca_ports が 0 でなければ `SET_ROCE_ADDRESS` にポート番号を入れる。
 * FW のページの要求量は装置で大きく違うので、上限は `g_bfm_fw_pages_max`(足りなければ立ち上げ(`mlx5_hca_init_step()`)が要る数を表示する)。
 * FW の起動待ちの上限は 120 秒(ConnectX-7 は長くかかることがある)。
-* T10-DIF のオフロード(能力の sho)は ConnectX-4 Lx に無い。ConnectX-5 以降での動きは確かめていない。
-* FW の像の切り出し(ITOC を読む)は FS3 の形(ConnectX-4 / 4 Lx)に合わせてある。ほかの形の像は印・CRC が合わず、書かずに断る。
+* T10-DIF のオフロード(能力の sho)は ConnectX-4 Lx に無い。ConnectX-4(Lx でないもの、FW 12)で確かめた。ConnectX-5 以降での動きは確かめていない。
+* FW の像の切り出し(ITOC を読む)は FS3(mstflint での、ConnectX-4 / 4 Lx の FW の像の形の呼び名) の形(ConnectX-4 / 4 Lx)に合わせてある。ほかの形の像は印・CRC が合わず、書かずに断る。

@@ -190,7 +190,7 @@ int bfm_wait(bfm_conn_t *c, bfm_tag_t tag);
  * 接続をエラーにする)。そのほかの負 = エラー完了があった(ACK を確かめない write の失敗もここで分かる)。 */
 int bfm_check(bfm_conn_t *c, uint32_t *inflight);
 
-/* ---- T10-DIF(512 + 8 バイトのブロック)----
+/* ---- T10-DIF(T10 Data Integrity Field の略。512 + 8 バイトのブロック)----
  *
  * 1 ブロック = データ 512 バイト + 保護情報(PI)8 バイト。PI はデータの直後に置く(520 バイトおき)。
  *   PI[0..1] guard   = データ 512 バイトの CRC16(T10-DIF、多項式 0x8BB7、初期値 0)、ビッグエンディアン

@@ -1428,8 +1428,8 @@ def api_section(allf, descs):
     out.append("|===\n")
     # 移植層
     out.append("\n=== 移植層が実装する関数(`include/bfm_port.h`)\n\n"
-               "移植するときに作る関数。ライブラリの本体はこれだけを通して OS に触れる。"
-               "Linux 版(`port/linux_vfio/port_linux.c`)と VxWorks 版(`port/vxworks/port_vxworks.c`)の節へ飛べる。\n\n"
+               "移植するときに作る関数。ライブラリの本体はこれだけを通して OS(Operating System の略) に触れる。"
+               "Linux 版(`port/linux_vfio/port_linux.c`)と VxWorks(Wind River 社のリアルタイム OS。bfmem の本番の環境) 版(`port/vxworks/port_vxworks.c`)の節へ飛べる。\n\n"
                "[cols=\"3,1,1,6\",options=\"header\"]\n|===\n|関数 |Linux |VxWorks |説明\n")
     for title, items in header_api("include/bfm_port.h"):
         for name, text in items:
@@ -1486,7 +1486,7 @@ def asm_section():
     notes = {nm: c for _, fs in header_api(ASM_HDR) for nm, c in fs}
     out = ["\n=== アセンブラの関数(`%s`)\n\n" % ASM_SRC,
            "命令 1 つずつを包んだ関数。宣言は `%s`。呼び出し規約は System V AMD64"
-           "(引数は edi / rdi・esi / rsi・rdx の順、戻り値は rax)。フロー図と関係図は無い。\n\n" % ASM_HDR,
+           "(UNIX 系の OS が x86-64 で使う、関数の呼び出しの決まり。引数は edi / rdi・esi / rsi・rdx の順、戻り値は rax)。フロー図と関係図は無い。\n\n" % ASM_HDR,
            '[cols="2,3,4",options="autowidth"]\n.アセンブラの関数\n|===\n|関数 |宣言 |処理内容\n']
     for nm in asm_funcs():
         m = re.search(r"^([^\n;]*\b%s\s*\([^;]*\));" % nm, hdr, re.M)
@@ -1509,8 +1509,10 @@ def write_adoc(allf, descs):
 :figure-caption: 図
 :toc-title: 目次
 
-bfmem(ConnectX の BlueFlame でノード間のメモリへ write / read / atomic を出すライブラリ)の、
-すべてのソースファイルの全関数の仕様。最初の章が API の一覧で、その後はソースファイルごとに章を、
+bfmem は、ConnectX(NVIDIA(旧 Mellanox)の高速ネットワークカードの製品群)の BlueFlame(カードへの指示を、
+メモリに置かずに 1 回の書き込みでカードへ直接届ける仕組み)を使って、ノード間のメモリへ write / read / atomic を出すライブラリ。
+この文書は、そのすべてのソースファイルの全関数の仕様。最初の章が API(Application Programming Interface の略。
+ライブラリを外から使うための関数の決まり)の一覧で、その後はソースファイルごとに章を、
 関数ごとに節を分ける。
 
 [discrete]
@@ -1562,7 +1564,7 @@ git を使えない機械では、https://github.com/hf355051012-ai/bfmem/archiv
    破線 = 関数ポインタ経由・OS から呼ばれるもの。
 ** `BFM_LOG()` / `BFM_DBG()` は `bfm_port_log()` の呼び出しとして数える。
 ** 移植層(`bfm_port_*`)は Linux 版と VxWorks 版の 2 つの実装がある。ライブラリの関数の関係図には両方を出す(下の小さい字のファイル名で見分ける)。
-* 図はすべて draw.io の「編集できる SVG」(`images/*.drawio.svg`)。そのまま表示でき、draw.io で開くと編集できる。
+* 図はすべて draw.io の「編集できる SVG(Scalable Vector Graphics の略。拡大しても崩れない図のファイルの形式)」(`images/*.drawio.svg`)。そのまま表示でき、draw.io で開くと編集できる。
 * この文書と図は `doc/spec/gen.py` で、ソースと `doc/spec/desc/*.json` から作る。ソースを直したら作り直すこと。
 """)
     out.append("\n" + open(os.path.join(SPEC, "connectx.adoc"), encoding="utf-8").read())

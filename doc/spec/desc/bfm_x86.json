@@ -1,6 +1,6 @@
 {
   "file": "port/x86/bfm_x86.c",
-  "summary": "x86-64 の CPU を直接触る部品(Linux 版と VxWorks 版の移植層の両方から使う。OS の機能は使わず、表示だけ `bfm_port_log()`)。CPU の命令はアセンブラの関数(`port/x86/bfm_x86_asm.S`、下の表)で出す。TSC の周波数を `g_bfm_tsc_hz` → CPUID 15h → CPUID 16h → `MSR_PLATFORM_INFO` の順に決め、TSC から時刻(ナノ秒)と空回りの待ちを作る(VxWorks 版の `bfm_port_time_ns()` / `bfm_port_delay_us()` はこれ)。`g_bfm_verbose` のとき、CPU の名前・TSC・周波数(基準・最小・ターボの最大・今の倍率・APERF / MPERF で測った実効)・パッケージ C-state の上限を MSR で読んで表示する。MSR は移植層が渡す関数で読む(VxWorks 版は `rdmsr` 命令、Linux 版は `/dev/cpu/N/msr`)。存在しない MSR を読むと #GP で落ちるので、CPUID で機能を確かめ、機種ごとの MSR は Intel の family 6 のときだけ読む。",
+  "summary": "x86-64 の CPU を直接触る部品(Linux 版と VxWorks 版の移植層の両方から使う。OS の機能は使わず、表示だけ `bfm_port_log()`)。CPU の命令はアセンブラの関数(`port/x86/bfm_x86_asm.S`、下の表)で出す。TSC の周波数を `g_bfm_tsc_hz` → CPUID 15h → CPUID 16h → `MSR_PLATFORM_INFO` の順に決め、TSC から時刻(ナノ秒)と空回りの待ちを作る(VxWorks 版の `bfm_port_time_ns()` / `bfm_port_delay_us()` はこれ)。`g_bfm_verbose` のとき、CPU の名前・TSC・周波数(基準・最小・ターボの最大・今の倍率・APERF(actual performance clock counter の略。実際に動いたクロックの数を数える MSR) / MPERF(maximum performance clock counter の略。基準のクロックの数を数える MSR) で測った実効)・パッケージ C-state の上限を MSR で読んで表示する。MSR は移植層が渡す関数で読む(VxWorks 版は `rdmsr` 命令、Linux 版は `/dev/cpu/N/msr`)。存在しない MSR を読むと #GP で落ちるので、CPUID で機能を確かめ、機種ごとの MSR は Intel の family 6 のときだけ読む。",
   "functions": [
     {
       "func": "cpu_probe",
@@ -9,7 +9,7 @@
       "args": {},
       "ret": "なし",
       "pre": "特になし(CPUID はどの特権でも使える)。",
-      "notes": "* family が 0xf なら拡張 family を足し、family が 6 か 0xf なら拡張 model を上位 4bit に足す(Intel SDM の規則)。\n* 名前(CPUID 8000_0002h〜8000_0004h)が無い CPU では空の文字列にする。",
+      "notes": "* family が 0xf なら拡張 family を足し、family が 6 か 0xf なら拡張 model を上位 4bit に足す(Intel SDM(Intel の Software Developer's Manual の略) の規則)。\n* 名前(CPUID 8000_0002h〜8000_0004h)が無い CPU では空の文字列にする。",
       "flow": [
         {"call": "bfm_x86_cpuid(0) を呼ぶ: s_max_leaf = eax、s_intel = ベンダ名が \"GenuineIntel\""},
         {"call": "bfm_x86_cpuid(1) を呼ぶ: s_family = eax[11:8]、s_model = eax[7:4]"},
@@ -173,7 +173,7 @@
       "args": {},
       "ret": "なし",
       "pre": "`bfm_x86_init()` が成功していること(`bfm_x86_init()` が `g_bfm_verbose` のときに呼ぶ)。",
-      "notes": "* ターボの最大は CPUID 6 の eax[1]、今の倍率は CPUID 1 の ecx[7](EIST)、APERF / MPERF は CPUID 6 の ecx[0] があるときだけ読む。\n* パッケージ C-state の上限の符号は機種ごとに違うので、数をそのまま出す。\n* 実効の周波数を測るために 10ms 空回りする。\n* Linux 版の MSR は開いたときの CPU のもので、空回りしている CPU と違うことがある。",
+      "notes": "* ターボの最大は CPUID 6 の eax[1]、今の倍率は CPUID 1 の ecx[7](EIST。Enhanced Intel SpeedStep Technology の略。負荷に合わせて CPU のクロックを変える機能)、APERF / MPERF は CPUID 6 の ecx[0] があるときだけ読む。\n* パッケージ C-state の上限の符号は機種ごとに違うので、数をそのまま出す。\n* 実効の周波数を測るために 10ms 空回りする。\n* Linux 版の MSR は開いたときの CPU のもので、空回りしている CPU と違うことがある。",
       "flow": [
         {"call": "bfm_port_log() で名前・family・model を表示"},
         {"call": "bfm_port_log() で TSC の周波数と invariant かを表示"},

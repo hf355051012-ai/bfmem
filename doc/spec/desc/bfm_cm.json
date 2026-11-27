@@ -1,11 +1,11 @@
 {
   "file": "src/bfm_cm.c",
-  "summary": "接続の表と、接続ごとの状態機械(確立・張り直し・切断)。bfmem どうしで、ポートごとの GSI(QP1)の上で bfmem だけの短いメッセージを交わす。\n\n接続の表 `g_bfm_conn[BFM_MAX_CONN]` は ポート × `BFM_MAX_PORT_CONN` 行(ポート `p` の接続 `i` は `p * BFM_MAX_PORT_CONN + i`)で、行ごとに状態機械(`struct bfm_conn` の `step` = `K_*`)を持つ。`bfm_run()`(`bfm_core.c`)は行の鍵 `c->lock` と `g_bfm_ctl_lock` を取れた行について `bfm_cm_conn_step()` を呼び、状態を 1 つ進める。\n\n* 確立: `K_PORT` → [受け側 `K_WAIT_REQ`] → `K_CQ` → `K_QP` → `K_INIT` → [掛け側 `K_WAIT_REP`] → `K_RTR` → `K_RTS` → [受け側 `K_REP`] → `K_UP`\n* `K_UP` でエラー・相手の BYE → `K_DOWN`(`bfm_reconnect()` を待つ)\n* 張り直し・確立の失敗・停止: [UP / ERROR なら `K_BYE`] → `K_DESTROY` →(張り直しなら確立の最初へ、失敗なら `K_FAILED`、停止なら `K_PORT`)\n\n`K_PORT` では、そのポートの立ち上げ(PCIe・HCA・GSI。`bfm_dev_step()`)を進める。\n\nRC QP を繋ぐには、相手の QP 番号と開始 PSN、公開メモリのアドレスと rkey を交換する必要がある。IP のスタックを持たないので、交換は RoCE v2 の UD で、相手の QP1(番号が決まっている唯一の QP)へ送る。相手は常に bfmem なので、IB CM ではなく次の 3 種類のメッセージ(`MSG_SIZE` = 64 バイト)だけを使う。\n\n* 掛け側: REQ を送り、REP が来るまで `g_bfm_req_retry_ms` ごとに送り直す(相手が立ち上がるまで続ける。時間切れにしない)。\n* 受け側: REQ を受け、QP を RTS にしてから REP を送る。\n* 切断: BYE を送る(返事は待たない。相手は受けて閉じた扱い(`K_DOWN`)にする)。\n\nポートごとに、IPv4 の小さいほうのノードが掛け側、大きいほうが受け側になる(両方のノードで同じものを動かせる)。接続(ポート `p`、番号 `i`)は待ち受けの番号 `g_bfm_cm_port + i` で対になる。受け側は REP を送る前に RTS にするので、掛け側は REP を受けて RTS にすればすぐ使える(RTU は要らない)。REP が落ちたときは掛け側が REQ を送り直し、受け側は確立済みの接続への REQ に REP を送り直す。どちらの側も RTR2RTS で相手からの write / read / atomic を許し(メモリの公開)、相手の公開メモリへ転送できる(双方向)。\n\nメッセージの中身(数はビッグエンディアン): [0..3] `'BFM2'`、[4] 種類、[5] 経路 MTU、[6..7] 待ち受けの番号、[8..11] 送り手の接続の id、[12..15] 受け手の接続の id(REQ では 0)、[16..19] QPN、[20..23] 開始 PSN、[24] 受け付ける read / atomic の数、[26..31] 送り手の MAC、[32..35] 送り手の IPv4、[36..39] 公開メモリの rkey、[40..47] 公開メモリの先頭、[48..55] 公開メモリの大きさ、[56..59] 宛先の IPv4。\n\nARP を使わない。掛け側が相手の MAC を知らなければ(`g_bfm_peer_mac[]` が全部 0)、REQ を同報(宛先の MAC が ff:ff:ff:ff:ff:ff)で送り、REP に入った相手の MAC を使う。同報は宛先でない bfmem にも届くので、受け手は [56..59] が自分の IPv4 でないものを捨てる。\n\n受け取ったメッセージは `gsi_pump()` が `handle_msg()` でその場で処理する(REP はその接続の枠へ写し、BYE は接続を閉じた扱いにし、REQ は受け側の接続のためにポートの接続の数まで取っておく。`req_put()` / `req_take()`)。GSI と接続管理の状態はポートごとの `s_cm[BFM_MAX_PORT]`(`struct cm_port`)に持つ。ポートの GSI と接続の枠の用意(`bfm_cm_init_step()`。状態は `G_*`)と畳み(`bfm_cm_fini_step()`。状態は `F_*`)も待たずに進め、`bfm_cm_reset()` で最初に戻す。GSI・FW のコマンド・EQ は `g_bfm_ctl_lock` の中で触る。",
+  "summary": "接続の表と、接続ごとの状態機械(確立・張り直し・切断)。bfmem どうしで、ポートごとの GSI(QP1)の上で bfmem だけの短いメッセージを交わす。\n\n接続の表 `g_bfm_conn[BFM_MAX_CONN]` は ポート × `BFM_MAX_PORT_CONN` 行(ポート `p` の接続 `i` は `p * BFM_MAX_PORT_CONN + i`)で、行ごとに状態機械(`struct bfm_conn` の `step` = `K_*`)を持つ。`bfm_run()`(`bfm_core.c`)は行の鍵 `c->lock` と `g_bfm_ctl_lock` を取れた行について `bfm_cm_conn_step()` を呼び、状態を 1 つ進める。\n\n* 確立: `K_PORT` → [受け側 `K_WAIT_REQ`] → `K_CQ` → `K_QP` → `K_INIT` → [掛け側 `K_WAIT_REP`] → `K_RTR` → `K_RTS` → [受け側 `K_REP`] → `K_UP`\n* `K_UP` でエラー・相手の BYE → `K_DOWN`(`bfm_reconnect()` を待つ)\n* 張り直し・確立の失敗・停止: [UP / ERROR なら `K_BYE`] → `K_DESTROY` →(張り直しなら確立の最初へ、失敗なら `K_FAILED`、停止なら `K_PORT`)\n\n`K_PORT` では、そのポートの立ち上げ(PCIe・HCA・GSI。`bfm_dev_step()`)を進める。\n\nRC QP を繋ぐには、相手の QP 番号と開始 PSN、公開メモリのアドレスと rkey を交換する必要がある。IP のスタックを持たないので、交換は RoCE v2 の UD で、相手の QP1(番号が決まっている唯一の QP)へ送る。相手は常に bfmem なので、IB CM(Communication Manager の略。IB の接続の確立の手順) ではなく次の 3 種類のメッセージ(`MSG_SIZE` = 64 バイト)だけを使う。\n\n* 掛け側: REQ を送り、REP が来るまで `g_bfm_req_retry_ms` ごとに送り直す(相手が立ち上がるまで続ける。時間切れにしない)。\n* 受け側: REQ を受け、QP を RTS にしてから REP を送る。\n* 切断: BYE を送る(返事は待たない。相手は受けて閉じた扱い(`K_DOWN`)にする)。\n\nポートごとに、IPv4 の小さいほうのノードが掛け側、大きいほうが受け側になる(両方のノードで同じものを動かせる)。接続(ポート `p`、番号 `i`)は待ち受けの番号 `g_bfm_cm_port + i` で対になる。受け側は REP を送る前に RTS にするので、掛け側は REP を受けて RTS にすればすぐ使える(RTU(Ready To Use の略。IB CM の、確立の最後のメッセージ) は要らない)。REP が落ちたときは掛け側が REQ を送り直し、受け側は確立済みの接続への REQ に REP を送り直す。どちらの側も RTR2RTS で相手からの write / read / atomic を許し(メモリの公開)、相手の公開メモリへ転送できる(双方向)。\n\nメッセージの中身(数はビッグエンディアン): [0..3] `'BFM2'`、[4] 種類、[5] 経路 MTU、[6..7] 待ち受けの番号、[8..11] 送り手の接続の id、[12..15] 受け手の接続の id(REQ では 0)、[16..19] QPN、[20..23] 開始 PSN、[24] 受け付ける read / atomic の数、[26..31] 送り手の MAC、[32..35] 送り手の IPv4、[36..39] 公開メモリの rkey、[40..47] 公開メモリの先頭、[48..55] 公開メモリの大きさ、[56..59] 宛先の IPv4。\n\nARP(Address Resolution Protocol の略。IP のアドレスから MAC を引く手順) を使わない。掛け側が相手の MAC を知らなければ(`g_bfm_peer_mac[]` が全部 0)、REQ を同報(宛先の MAC が ff:ff:ff:ff:ff:ff)で送り、REP に入った相手の MAC を使う。同報は宛先でない bfmem にも届くので、受け手は [56..59] が自分の IPv4 でないものを捨てる。\n\n受け取ったメッセージは `gsi_pump()` が `handle_msg()` でその場で処理する(REP はその接続の枠へ写し、BYE は接続を閉じた扱いにし、REQ は受け側の接続のためにポートの接続の数まで取っておく。`req_put()` / `req_take()`)。GSI と接続管理の状態はポートごとの `s_cm[BFM_MAX_PORT]`(`struct cm_port`)に持つ。ポートの GSI と接続の枠の用意(`bfm_cm_init_step()`。状態は `G_*`)と畳み(`bfm_cm_fini_step()`。状態は `F_*`)も待たずに進め、`bfm_cm_reset()` で最初に戻す。GSI・FW のコマンド・EQ は `g_bfm_ctl_lock` の中で触る。",
   "functions": [
     {
       "func": "cm_rand32",
       "purpose": "OS の乱数を使わずに、接続の id(相手とのメッセージで接続を見分ける番号)を選ぶための下請け関数。`conn_begin()` が確立を始めるたびに呼び、試みごとに新しい id を得る。",
-      "summary": "32 ビットの擬似乱数を返す。静的変数 `x` に `bfm_port_time_ns()` と定数を足した値を XOR で混ぜ、xorshift(13・7・17)をかけて、`x >> 16` の下位 32 ビットの最下位ビットを立てて返す。",
+      "summary": "32 ビットの擬似乱数を返す。静的変数 `x` に `bfm_port_time_ns()` と定数を足した値を XOR(排他的論理和) で混ぜ、xorshift(13・7・17)をかけて、`x >> 16` の下位 32 ビットの最下位ビットを立てて返す。",
       "args": {},
       "ret": "32 ビットの擬似乱数(0 にはならない。最下位ビットは常に 1)。",
       "pre": "`g_bfm_ctl_lock` を持っていること(静的変数を書き換える)。",
@@ -51,7 +51,7 @@
       "args": {"c": "接続", "from": "移る前の手順(`K_*`)", "to": "移った後の手順(`K_*`)"},
       "ret": "なし",
       "pre": "`set_step()` から呼ぶ(その行を進めていること)。",
-      "notes": "* 書く場所は `c->slog_cnt % BFM_STEPLOG_N`。埋まったら古いものから上書きする。\n* 足した 1 件の `stay` は 0(次に移ったときに書く)。\n* コアは Linux では CPU の番号、VxWorks では APIC ID(`bfm_port_cpu_id()`)。1 件は 24 バイトのまま(`_Static_assert` で確かめる)。",
+      "notes": "* 書く場所は `c->slog_cnt % BFM_STEPLOG_N`。埋まったら古いものから上書きする。\n* 足した 1 件の `stay` は 0(次に移ったときに書く)。\n* コアは Linux では CPU の番号、VxWorks では APIC(Advanced Programmable Interrupt Controller の略。CPU の割り込みの制御器。番号でコアを見分けられる) ID(`bfm_port_cpu_id()`)。1 件は 24 バイトのまま(`_Static_assert` で確かめる)。",
       "flow": [
         {"do": "now = bfm_port_time_ns()"},
         {"if": "c->slog_cnt != 0 ?", "then": [
@@ -140,11 +140,11 @@
     {
       "func": "gsi_send",
       "purpose": "接続管理のメッセージ(REQ・REP・BYE)を相手のノードへ送るための下請け関数。IP のスタックを持たないので、RoCE v2 の UD で相手の決まった QP(QP1)へ送る。接続の状態機械(`bfm_cm_conn_step()`)と、REP の送り直し(`handle_msg()`)が使う。",
-      "summary": "メッセージ(`MSG_SIZE` バイト)を、接続 `c` のポートの GSI から相手の QP1 へ UD の SEND で送る。送信中の数が `BFM_GSI_TXBUFS` に達していれば `gsi_pump()` を 1 回呼び、それでも空かなければ待たずに `BFM_INPROGRESS` を返す。メッセージを送信の置き場 `tx_buf`(順に使い回す)へ写し、ctrl(16)・datagram(48。Q_Key・宛先 QPN 1・UDP の送り元ポート・相手の MAC・hop limit 64・GRH・相手の GID)・data(16)の 2 WQEBB の WQE を作り、ドアベルレコードを書き換えて、WQE の先頭 8 バイトを GSI の UAR のドアベルへ書く。",
+      "summary": "メッセージ(`MSG_SIZE` バイト)を、接続 `c` のポートの GSI から相手の QP1 へ UD の SEND で送る。送信中の数が `BFM_GSI_TXBUFS` に達していれば `gsi_pump()` を 1 回呼び、それでも空かなければ待たずに `BFM_INPROGRESS` を返す。メッセージを送信の置き場 `tx_buf`(`GSI_WIRE_BYTES` = 256 バイトずつ。順に使い回す)へ写して後ろを 0 で詰め、ctrl(16)・datagram(48。Q_Key・宛先 QPN 1・UDP の送り元ポート・相手の MAC・hop limit 64・GRH・相手の GID)・data(16)の 2 WQEBB の WQE を作り、ドアベルレコードを書き換えて、WQE の先頭 8 バイトを GSI の UAR のドアベルへ書く。",
       "args": {"msg": "送るメッセージ(`MSG_SIZE` バイト)", "c": "宛先の接続(ポートは `c->dev`、宛先は `peer_mac`・`peer_gid`)"},
       "ret": "`BFM_OK`: 送信を出した(完了は待たない)。`BFM_INPROGRESS`: 送信の置き場が空いていない(出していない。呼び出し側が後で送り直す)。`BFM_E_CQE`: 置き場を空けるための `gsi_pump()` が GSI のエラー完了を見た。",
       "pre": "`bfm_cm_init_step()` でそのポートの GSI を用意してあること。`c->peer_mac`・`c->peer_gid` が決まっていること。`g_bfm_ctl_lock` を持っていること。",
-      "notes": "* 完了を待たずに戻る。完了は後の `gsi_pump()` が数える。\n* 送信の置き場は `BFM_GSI_TXBUFS` 個を順に使い回すので、送信中の数がその数より少ない間だけ次を出す。\n* 置き場を空けるための `gsi_pump()` で受けたメッセージは `handle_msg()` で処理される(`handle_msg()` から `gsi_send()` が呼ばれることもある)。",
+      "notes": "* 完了を待たずに戻る。完了は後の `gsi_pump()` が数える。\n* 送る長さは `MSG_SIZE` ではなく `GSI_WIRE_BYTES`(256 バイト = MAD(Management Datagram の略。IB の管理用のメッセージで、大きさは常に 256 バイト)の大きさ)。ConnectX-4(FW 12)は、QP1 に来た包みの中身が 256 バイトでないと、何も数えずに捨てる(ConnectX-4 Lx の FW 14 は捨てない)。MAD の見出しは要らない。\n* 送信の置き場は `BFM_GSI_TXBUFS` 個を順に使い回すので、送信中の数がその数より少ない間だけ次を出す。\n* 置き場を空けるための `gsi_pump()` で受けたメッセージは `handle_msg()` で処理される(`handle_msg()` から `gsi_send()` が呼ばれることもある)。",
       "flow": [
         {"do": "d = c->dev、m = &s_cm[d->port]"},
         {"if": "m->tx_outstanding >= BFM_GSI_TXBUFS ?", "then": [
@@ -156,14 +156,14 @@
           {"if": "m->tx_outstanding >= BFM_GSI_TXBUFS ?", "then": [{"return": "BFM_INPROGRESS"}]}
         ]},
         {"do": "buf = m->tx_buf の (m->tx_next++ を BFM_GSI_TXBUFS で割った余り) 番目"},
-        {"while": "i < MSG_SIZE ?(i は 0 から)", "body": [{"do": "buf[i] = msg[i]"}]},
+        {"while": "i < GSI_WIRE_BYTES ?(i は 0 から)", "body": [{"do": "buf[i] = (i < MSG_SIZE なら msg[i]、でなければ 0)"}]},
         {"do": "w0・w1 = sq_pc の位置から 2 つの WQEBB"},
         {"while": "i < MLX5_SEND_WQE_BB ?(i は 0 から)", "body": [{"do": "w0[i] = 0、w1[i] = 0"}]},
         {"do": "ctrl(opcode SEND・qpn・ds 5・CQ_UPDATE)と datagram(Q_Key・extended AV・宛先 QPN 1・UDP の送り元ポート)を書く"},
         {"while": "i < 6 ?(i は 0 から)", "body": [{"do": "w0[36 + i] = c->peer_mac[i]"}]},
         {"do": "hop limit 64、GRH あり(送り元の GID は 0 番)を書く"},
         {"while": "i < 16 ?(i は 0 から)", "body": [{"do": "w0[48 + i] = c->peer_gid[i]"}]},
-        {"do": "data(大きさ MSG_SIZE・d->lkey・buf の DMA アドレス)を w1 に書く"},
+        {"do": "data(大きさ GSI_WIRE_BYTES・d->lkey・buf の DMA アドレス)を w1 に書く"},
         {"do": "sq_pc = pc + 2、m->tx_outstanding++、bfm_dma_wmb()"},
         {"do": "dbr[1] = sq_pc の下位 16 ビット、bfm_dma_wmb()"},
         {"do": "w0 の先頭 8 バイトを GSI のドアベル(m->gsi_db)へ書き、bfm_wc_flush()"},

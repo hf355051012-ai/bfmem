@@ -732,6 +732,52 @@ sudo build/bfmem_test -d 0000:b3:00.0 -i 192.168.101.21 -n 10000 bench 192.168.1
 - 仕様書 20 章の「結果から読めること」の見立て(前は「両方向の応答が同じ線で混み合う」と推測)を、この結果に直した。
 - 終わった後、4 つとも mlx5_core に戻した。
 
+記録(2026-11-27、ConnectX-4(100GbE)どうし): **run は [8] の HW の DIF の 4 件を除いて合格。perf は誤り 0。**
+- カードを ConnectX-4(MT27700、15b3:1013。Lx でないもの)に替えた。OptiPlex は FW 12.28.2006・Gen3 x16、Precision は
+  FW 12.27.4000・Gen3 x8(SLOT1 は x8 の配線。PCIe の上限 約 63Gb/s)。DAC(MCP1600-C0005)で OptiPlex `01:00.1` ↔
+  Precision `b3:00.1` を直結(100G でリンク)。`01:00.0`・`b3:00.0` にケーブルは無い。ポート 0 は 192.168.101.11 / .21。
+  比べるための Linux どうし(`ib_write_bw -R`、64KiB、QP 4 本)は OptiPlex → Precision 58.09Gb/s、逆 55.47Gb/s。
+- **最初は繋がらなかった。** 立ち上げは通るが、どちらの QP1 も相手の REQ を受けない(vport の `rx_ib_uc` は数えるのに CQE も
+  Q カウンタも 0)。原因は、**CX-4 の FW が QP1 に来た包みの中身が 256 バイト(MAD の大きさ)でないと捨てる**こと(CX-4 Lx は
+  捨てない)。GSI のメッセージを 0 で詰めて 256 バイトで送り、受信の枠を 512 バイトにして直した(`GSI_WIRE_BYTES`)。
+  切り分けの手順は CLAUDE.md の落とし穴。途中で OptiPlex が 1 回固まった(ログには何も残っていない。vfio-pci への付け替えの直後)。
+- `bfmem_test -v -c 1 ... run`(両方): [1]〜[7]・[8] の SW・スレッドごとの検査・mt は OK。**[8] の HW(`BFM_DIF_HW`)は 4 件 NG**:
+  write INSERT・read CHECK・read CHECK_SWAP・read CHECK_DELETE。どれも HW が INSERT で作った PI の guard が、後の CHECK で合わない
+  (SIG_ERR syndrome 0x2000、位置 64999 = 125 ブロック目の終わり)。SW が作った PI を HW が CHECK する向き(write CHECK など)と、
+  誤りを見つける試験は OK。CX-4 Lx には署名オフロードが無く、HW の DIF を実機で動かしたのはこれが初めて。原因は追っていない。
+- `bfmem_test -n 2 ... perf`(両方。1 ポートなので接続 4 本をスレッド 0〜3 に): 誤り 0。前の 25G × 2 ポート(CX-4 Lx)との比べ
+  (両方向に同時に打った値。OptiPlex / Precision):
+
+  | 項目 | 100G × 1 | 25G × 2 |
+  |---|---|---|
+  | `bfm_read` 4 バイト 1 コアの遅延 | 1.51 / 1.50µs | 1.71 / 1.70µs |
+  | `bfm_cas` / `bfm_faa` 1 コアの遅延 | 1.56µs | 1.74µs |
+  | `bfm_read` 32kB 1 コア / 4 コア | 3,465・3,791 / 6,868・6,618MB/s | 1,861・1,862 / 5,456・5,727MB/s |
+  | `bfm_read_async` 32kB 1 コア / 4 コア | 6,284・6,214 / 4,874・4,057MB/s | 2,884・2,885 / 4,720・4,055MB/s |
+  | `bfm_write_post` 4 バイト 4 コア | 45.6M・31.3M 回 / 秒 | 42.6M・30.7M 回 / 秒 |
+  | DIF write(CHECK)512 ブロック 1 コア | 4,480・4,647MB/s | 2,377・2,376MB/s |
+
+  - 1 コアの大きい転送は線の速さの上限が外れて約 2 倍(32kB の read_async は 6.2GB/s = 約 50Gb/s)。遅延は約 0.2µs 短い。
+  - 32kB の `bfm_read_async` の 4 コアは前と同じ値で頭打ち(OptiPlex のメモリの帯域。前の記録の切り分けと同じ形)。
+    32kB の `bfm_read`(1 回ずつ待つ)の 4 コアは両方向の合計で約 13.5GB/s(約 108Gb/s)。
+  - 小さい操作の回数 / 秒は前とほぼ同じ(CPU と 1 回の往復で決まる)。
+- 仕様書の 20 章を 100G の値に置き換えた(`perf_import.py OptiPlex=… Precision=…` で入れ、説明の文も 100G に書き直した)。
+  25G × 2 の値は git の履歴(2026-11-14 の perf.json)と上の表にある。ログは両方のノードの `/var/tmp/pf100_[op].log`。
+- **[8] の HW の NG は同じ日に直した**(下の記録)。
+- 試験の間、Precision の `ens1f1np1` を NetworkManager の管理から外した(`nmcli dev set … managed no`。起動し直すと戻る)。
+  RoCE を一時止めた devlink の `enable_roce` は true に戻した。終わった後、3 つとも mlx5_core に戻した。
+
+記録(2026-11-27、ConnectX-4 の HW の T10-DIF(`BFM_DIF_HW`)): **合格。[8] の HW 18 項目が両方のノードで OK。**
+- 前の記録の 4 件の NG は、どれも write INSERT が原因だった。write INSERT の後に相手のメモリを読んで比べると、各面
+  (125 ブロック = ワイヤ側 65,000 バイト)の最後の 488 バイト(ワイヤ側のオフセット 64,512〜64,999)が書かれていない。
+  最後の面(50 ブロック)も同じ形。後の read CHECK 系は、そこを読んで guard の誤りになっていた。
+- 原因は、署名つき MKey を手元にする RDMA の長さ。メモリ側のバイト数(k × 512)で出していたが、HW はこの長さから包みの数
+  (経路 MTU 1,024 で ceil(64,000 / 1,024) = 63 個 = 64,512 バイト)を決めるので、PI で増えた分の最後の包みが出なかった。
+  エラーの完了にはならない。長さをワイヤ側のバイト数(ワイヤに PI があれば k × 520)に直した(`hw_post()`)。
+  ほかの組み合わせ(両側に PI、ワイヤ側に PI なし)は、前の長さでもワイヤ側のバイト数と同じだったので通っていた。
+- 直した版(試験用の手当てなし)で `bfmem_test -v -c 1 ... run` を両方で: 全部 OK(誤りを見つける試験の SIG_ERR は意図どおり)。
+- 終わった後、3 つとも mlx5_core に戻した。
+
 ## FW の更新(`bfmem_test fw`)
 
 対象は Precision の PF0(`0000:b3:00.0`)。像は NVIDIA の配布元(ConnectX-4 Lx EN の FW のページ → Archive Versions →

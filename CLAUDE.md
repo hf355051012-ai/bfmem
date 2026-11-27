@@ -69,6 +69,10 @@ wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/c/Users/fukud/Documents/bfmem && pyt
   目的・処理内容・引数の意味・戻り値・前提条件・注意事項・フローは `desc/*.json` に手で書く(書き方は `desc/README.md`)。
   **目的(`purpose`)は、何のための関数かを初めて見る人に分かるように、変数名に頼らず一般の言葉で書く**(ユーザの指示。
   API 一覧(1 章)の説明にもこれが出る)。関数を足したら目的も書くこと(`--check` が空を見つける)。
+- **仕様書の中で初めて出てくる用語には、何の略でどういう意味かを括弧の中に書く**(ユーザの指示。例: `TSO(Total Store Order の略。…)`)。
+  「初めて」は作った `bfmem_spec.adoc` の中の順(頭の文 → API 一覧 → 読み方 → ConnectX の章 → ソースの章 → 性能の章)で決まる。
+  API 一覧の説明は各関数の `purpose`、見出しの行は `include/bfm.h` のコメント、頭の文は gen.py から来る。
+  新しい用語を書くときは、それより前に出ていないかを `bfmem_spec.adoc` で確かめ、初出なら説明を付ける。説明の中に、まだ説明していない略語を使わない。
 - **フローの検査はできない**(書いた流れがソースと合っているかは、人が突き合わせる)。直したらその関数のフローも見直すこと。
 - switch の case の終わりの `break` はフローに書かない(書くと外側のループを抜ける意味になる)。
 - 「ConnectX(mlx5)の仕様の要点」の章は手書き: 本文は `doc/spec/connectx.adoc`、図は `doc/spec/hw_figs.py`(座標で書く。
@@ -104,9 +108,12 @@ Precision `b3:00.1`、ポート 1 は 192.168.102.11 / .21)ので、2 ポート�
   Linux の ib_cm は REP を送るときに近隣表で MAC を引き、bfmem は ARP に答えないので STALE のまま REP が出ない。
 - **CA GUID を MAC だけから作ると、立ち上げ直した後に REJ reason 10(stale connection)で断られ続けた。**
   FW は QPN を同じ順に配り直すので、(GUID, QPN) が前の試みの残りと重なる。`bfm_init()` ごとに乱数を混ぜている。
-- **ConnectX-4 Lx には署名オフロード(能力の `sho`)が無い。** T10-DIF の `BFM_DIF_HW`(UMR・BSF・PSV)は実機で試せていない。
-  作りは Linux の mlx5_ib の署名 MR(`wr.c` の `set_sig_umr_wr()` など)と `rdma_rw_ctx_signature_init()` に合わせてある。
-  ConnectX-5 以降で試すときは、手元の長さ(データ + 両側に PI があれば PI)と、SIG_ERR の位置を 520 で割ることを最初に疑う。
+- **ConnectX-4 Lx には署名オフロード(能力の `sho`)が無い。** T10-DIF の `BFM_DIF_HW`(UMR・BSF・PSV)は ConnectX-4(100G、FW 12)で試した。
+  作りは Linux の mlx5_ib の署名 MR(`wr.c` の `set_sig_umr_wr()` など)に合わせてある。
+- **署名つき MKey を手元にする RDMA の長さは、ワイヤ側のバイト数**(ワイヤに PI があれば k × 520)。HW はこの長さから包みの数を
+  決める。Linux の `rdma_rw_ctx_signature_init()` に倣って「データ + 両側に PI があれば PI」にしていたら、write INSERT
+  (メモリ側 512 → ワイヤ側 520)で各面の最後の包みが出ず、相手のその 488 バイトが古いまま残った(エラーにはならない)。
+  後の read CHECK が、その面の最後のブロック(SIG_ERR の位置 64999 = 125 ブロック目の終わり)の guard の誤りになって見つかった。
 - **4 バイトの atomic(拡張 atomic)の元の値は、CQE でも中継バッファでもビッグエンディアン**(8 バイトの中継バッファは
   ホスト順なのに)。相手のメモリはどちらもホスト順。`-S` で試さないと気付かない。
 - **CQE に入って返る atomic の元の値はビッグエンディアン**(HCA のホスト順の設定は、メモリへ書かせる値にしか効かない)。
@@ -129,6 +136,13 @@ Precision `b3:00.1`、ポート 1 は 192.168.102.11 / .21)ので、2 ポート�
   待たない形にした最初の版で、Precision の FW に渡すページが 7,841 → 5,680 に減った。答えている間に来た要求は
   最後のものを覚えておき、答え終えてから答える(`mlx5_eq_poll()`)。直すと前と同じ 7,841(その後 FW は 2,161 の返却を申し出る)。
 
+- **ConnectX-4(Lx でないもの、FW 12)は、QP1 に来た包みの中身が 256 バイト(MAD の大きさ)でないと、何も数えずに捨てる。**
+  CX-4 Lx(FW 14)は捨てないので、64 バイトのメッセージのまま動いていた。vport の `rx_ib_uc` は数えるのに、QP1 の CQE も
+  Q カウンタも Q_Key の違反も 0 で、QP の設定(Linux と同じ値にした)・GID・P_Key・流れの表をいくら直しても変わらなかった。
+  切り分けは、受け側を Linux にして `ib_mad_recv_done()` を bpftrace で数え、中身を 256 バイトにしたら受けたこと。
+  MAD の見出しは要らない。今は `GSI_WIRE_BYTES`(256)に 0 で詰めて送り、受信の枠は 512。
+  包みは RoCE を止めた相手(devlink の `enable_roce` を false)なら netdev に上がるので、tcpdump で捕らえて ICRC まで確かめられる。
+  なお Linux の mlx5_core のコマンドの並びと中身は、bpftrace の `kprobe:cmd_exec` で捕らえられる(`buf()` は 64 バイトずつ)。
 - **NVIDIA が配る FW の .bin はフラッシュ全体の像で、そのまま MCC / MCDA で渡すと FW が受けない**(ConnectX-4 Lx で
   .bin 16MB、部品の上限 7MB)。渡すのは mstflint の `FwExtract4MBImage(img, true)` と同じ部分(ITOC の相対番地の部分の
   終わりまで。先頭 16 バイトの印と device_data の ITOC の欄は 0xFF)。ボードごとの情報(MAC・GUID・VPD)を渡さないためでもある。

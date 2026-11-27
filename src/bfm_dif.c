@@ -440,8 +440,10 @@ static int hw_post(struct bfm_conn *c, uint32_t si, const struct plan *p, int is
     build_psv(c, w, s->psv_wire, wire_pi, is_read ? p->in_app : p->out_app,
               (is_read ? p->in_ref : p->out_ref) + first);
     if ((rc = bfm_ops_post(c, w, 1u)) != BFM_OK) return rc;
-    /* 手元の長さは Linux の rdma_rw_ctx_signature_init() と同じ: データ + (両側に PI があれば PI) */
-    const uint32_t len = k * BLK + ((mem_pi && wire_pi) ? k * PIB : 0u);
+    /* 手元の長さはワイヤ側のバイト数(ワイヤに PI があれば データ + PI)。HW はこの長さから包みの数を決めるので、
+     * メモリ側だけの長さ(データだけ)で INSERT の write を出すと、各面の最後の包み(PI で増えた分)が出ない
+     * (ConnectX-4 で確認。Linux の rdma_rw_ctx_signature_init() の「両側に PI があれば PI」とは違う)。 */
+    const uint32_t len = k * (wire_pi ? BLK_PI : BLK);
     bfm_ops_build_rdma(c, w, is_read, off, s->mkey, 0, len, MLX5_FENCE_SMALL);
     return bfm_ops_post(c, w, 1u);
 }

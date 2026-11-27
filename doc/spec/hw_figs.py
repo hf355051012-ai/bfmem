@@ -376,10 +376,10 @@ LADDER_DATA_PEER = [
 # GSI(QP1、UD)の送受信。RQ を使うのはこの QP だけ。掛け側の REQ → REP で描く(受け側は REQ を受けて REP を送る、の逆向き)。
 LADDER_GSI = [
     ("phase", "受信の枠を RQ に投稿しておく(GSI を作ったときに 128 個。受け取るたびに 1 個出し直す)"),
-    ("msg", "cpu", "mem", "書く: RQ の WQE(16 バイト = 受信の枠の物理アドレス・lkey・長さ 128)を RQ へ"),
+    ("msg", "cpu", "mem", "書く: RQ の WQE(16 バイト = 受信の枠の物理アドレス・lkey・長さ 512)を RQ へ"),
     ("msg", "cpu", "mem", "書く: doorbell record[0] = rq_pc(RQ は MMIO のドアベルを叩かない。NIC は doorbell record を読んで枠の数を知る)"),
     ("phase", "掛け側: REQ を送る(SQ。UD なので ACK は無い。REP が来なければ送り直す)"),
-    ("msg", "cpu", "mem", "書く: REQ(64 バイト)を送信の置き場へ"),
+    ("msg", "cpu", "mem", "書く: REQ(64 バイト。後ろを 0 で詰めて 256 バイト)を送信の置き場へ"),
     ("msg", "cpu", "mem", "書く: SEND の WQE(ctrl 16 + datagram 48 = 宛先の MAC・GID・QP1 + data 16 = 送信の置き場)を SQ へ、"
                           "doorbell record[1] = sq_pc"),
     ("msg", "cpu", "nic", "MMIO 書き(UC): GSI の UAR のドアベル(UAR + 0x800)へ WQE の先頭 8 バイト"),
@@ -392,7 +392,7 @@ LADDER_GSI = [
     ("phase", "掛け側: REP を受け取る(RQ)"),
     ("msg", "peer", "nic", "RoCE v2: UD SEND(宛先 QP1。GRH + REP)"),
     ("msg", "nic", "mem", "DMA 読み: RQ のリングから、次の受信の WQE(受信の枠の位置)"),
-    ("msg", "nic", "mem", "DMA 書き: 受信の枠へ GRH 40 バイト + REP 64 バイト"),
+    ("msg", "nic", "mem", "DMA 書き: 受信の枠へ GRH 40 バイト + REP 256 バイト(後ろ 192 バイトは 0)"),
     ("msg", "nic", "mem", "DMA 書き: GSI の CQ へ CQE(受信の完了 = RESP_SEND。wqe_counter で枠を指す)"),
     ("msg", "cpu", "mem", "読む: CQE の owner を見て、受信の枠から REP を写す。CQ の doorbell record を進める"),
     ("msg", "cpu", "mem", "書く: 使った枠を RQ の WQE として出し直し、doorbell record[0] = rq_pc"),

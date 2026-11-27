@@ -9,8 +9,10 @@
 :figure-caption: 図
 :toc-title: 目次
 
-bfmem(ConnectX の BlueFlame でノード間のメモリへ write / read / atomic を出すライブラリ)の、
-すべてのソースファイルの全関数の仕様。最初の章が API の一覧で、その後はソースファイルごとに章を、
+bfmem は、ConnectX(NVIDIA(旧 Mellanox)の高速ネットワークカードの製品群)の BlueFlame(カードへの指示を、
+メモリに置かずに 1 回の書き込みでカードへ直接届ける仕組み)を使って、ノード間のメモリへ write / read / atomic を出すライブラリ。
+この文書は、そのすべてのソースファイルの全関数の仕様。最初の章が API(Application Programming Interface の略。
+ライブラリを外から使うための関数の決まり)の一覧で、その後はソースファイルごとに章を、
 関数ごとに節を分ける。
 
 [discrete]
@@ -48,11 +50,11 @@ bfmem の関数のうち、外から使うもの。関数名を押すと、そ�
 |===
 |関数 |説明
 2+h|代表 API(立ち上げ・接続・公開をまとめて進める)
-|<<src_bfm_core-bfm_run,`bfm_run()`>> |bfmem の代表 API。アプリケーションはこれを周期的に呼び続けるだけで、装置の立ち上げから接続の確立・メモリの公開までが進み、全部の接続が使えるようになると成功を返す。どのコアから同時に呼んでもよく、使えるようになった後も、相手からの切断の知らせや FW の要求を処理するため、ときどき呼び続ける。
+|<<src_bfm_core-bfm_run,`bfm_run()`>> |bfmem の代表 API。アプリケーションはこれを周期的に呼び続けるだけで、装置の立ち上げから接続の確立・メモリの公開までが進み、全部の接続が使えるようになると成功を返す。どのコアから同時に呼んでもよく、使えるようになった後も、相手からの切断の知らせや FW(firmware の略。ConnectX の中で動く制御のプログラム) の要求を処理するため、ときどき呼び続ける。
 |<<src_bfm_cm-bfm_conn,`bfm_conn(port, i)`>> |アプリケーションが、`bfm_write()` などの転送の関数に渡す接続のハンドルを手に入れるための関数。接続はポートごとに番号で並んでおり、ポートの番号と接続の番号で選ぶ。使える接続のときだけハンドルを返すので、NULL でないことを確かめてから転送に使う(使えない理由を知るには `bfm_conn_state()` を使う)。
 |<<src_bfm_cm-bfm_conn_state,`bfm_conn_state(port, i)`>> |アプリケーションが、1 本の接続がいまどうなっているか(立ち上げ中・確立中・使える・切れた・失敗など)を知るための関数。`bfm_conn()` が NULL を返したときの理由を調べたり、切れた接続を見つけて `bfm_reconnect()` で張り直すかを決めたりするのに使う。どのコアから呼んでもよい。
 |<<src_bfm_cm-bfm_reconnect,`bfm_reconnect(port, i)`>> |アプリケーションが、エラーになった・相手が切った接続(または使える接続)を張り直すための関数。bfmem は切れた接続を自分からは畳まないので、その接続で転送しているコアが無いことを確かめてから、これで張り直しを頼む。実際の張り直しはその後の `bfm_run()` が進め、相手のノードでも同じ接続についてこれを呼ぶ。
-|<<src_bfm_core-bfm_shutdown,`bfm_shutdown()`>> |アプリケーションが bfmem をやめるときに、全部の接続を畳み、NIC を止めるための関数。成功が返るまで呼び続ける。立ち上げの途中でも呼べ、止めた後に `bfm_run()` を呼ぶと最初から立ち上げ直す。ほかのコアが bfmem を使っていないときに 1 つのコアから呼ぶ。
+|<<src_bfm_core-bfm_shutdown,`bfm_shutdown()`>> |アプリケーションが bfmem をやめるときに、全部の接続を畳み、NIC(Network Interface Card の略。ネットワークにつなぐ装置。ここでは ConnectX) を止めるための関数。成功が返るまで呼び続ける。立ち上げの途中でも呼べ、止めた後に `bfm_run()` を呼ぶと最初から立ち上げ直す。ほかのコアが bfmem を使っていないときに 1 つのコアから呼ぶ。
 |<<src_bfm_ops-bfm_is_up,`bfm_is_up(c)`>> |アプリケーションが、接続がまだ使えるか(エラーや相手からの切断で使えなくなっていないか)を確かめるための関数。使えなくなっていれば `bfm_reconnect()` で張り直す。
 |<<src_bfm_ops-bfm_remote_size,`bfm_remote_size(c)`>> |アプリケーションが、相手の公開メモリの大きさ(読み書きできる位置の上限)を知るための関数。転送の位置と長さを、この範囲に収めるのに使う。
 2+h|メモリ操作(相手の公開メモリ + off)
@@ -73,22 +75,22 @@ bfmem の関数のうち、外から使うもの。関数名を押すと、そ�
 |<<src_bfm_async-bfm_faa32_async,`bfm_faa32_async(c, off, add, old, tag)`>> |アプリケーションが、相手の公開メモリの 4 バイトへの fetch-and-add を完了を待たずに出すための関数(`bfm_faa32()` の非同期版)。両方の装置が 4 バイトの atomic に対応しているときに使える。
 |<<src_bfm_async-bfm_test,`bfm_test(c, tag)`>> |アプリケーションが、非同期に出した操作(tag で指す)が済んだかを、待たずに確かめるための関数。済んでいれば、write は相手に届き、read のデータや atomic の元の値は手元に入っている。
 |<<src_bfm_async-bfm_wait,`bfm_wait(c, tag)`>> |アプリケーションが、非同期に出した操作(tag で指す)が済むまで待つための関数。`bfm_test()` を待つ形にしたもの。
-|<<src_bfm_async-bfm_check,`bfm_check(c, inflight)`>> |アプリケーションが、非同期の操作の進み具合(仕掛かり中の数)と、失敗や時間切れが起きていないかを確かめるための関数。tag を受け取らない write(ACK を確かめない write)の失敗は、これで知る。
-2+h|T10-DIF(512 + 8 バイトのブロック)
-|<<src_bfm_dif-bfm_dif_write,`bfm_dif_write(c, off, src, nblocks, dif, err)`>> |アプリケーションが、T10-DIF の保護情報(PI)を検査・付け替え・付加・削除しながら、相手の公開メモリへブロックを書くための関数。終わるまで待ってから結果を返す(待たずに始めるには `bfm_dif_write_start()`)。
+|<<src_bfm_async-bfm_check,`bfm_check(c, inflight)`>> |アプリケーションが、非同期の操作の進み具合(仕掛かり中の数)と、失敗や時間切れが起きていないかを確かめるための関数。tag を受け取らない write(ACK(acknowledgement の略。受け取ったことを知らせる相手からの応答) を確かめない write)の失敗は、これで知る。
+2+h|T10-DIF(T10 Data Integrity Field の略。512 + 8 バイトのブロック)
+|<<src_bfm_dif-bfm_dif_write,`bfm_dif_write(c, off, src, nblocks, dif, err)`>> |アプリケーションが、T10-DIF(T10 は SCSI(Small Computer System Interface の略。ディスクなどをつなぐ規格)の規格を決める委員会。512 バイトのブロックごとに 8 バイトの検査用の情報を付け、データの誤りを見つける方式)の保護情報(PI。protection information の略)を検査・付け替え・付加・削除しながら、相手の公開メモリへブロックを書くための関数。終わるまで待ってから結果を返す(待たずに始めるには `bfm_dif_write_start()`)。
 |<<src_bfm_dif-bfm_dif_read,`bfm_dif_read(c, off, dst, nblocks, dif, err)`>> |アプリケーションが、相手の公開メモリからブロックを読み、T10-DIF の保護情報(PI)を検査・付け替え・付加・削除して自分のバッファに置くための関数。終わるまで待ってから結果を返す(待たずに始めるには `bfm_dif_read_start()`)。
 |<<src_bfm_dif-bfm_dif_write_start,`bfm_dif_write_start(c, off, src, nblocks, dif)`>> |アプリケーションが、T10-DIF の形を変える write を、終わるのを待たずに始めるための関数。待つ間にほかの処理をしたいときに使い、`bfm_dif_poll()` か `bfm_dif_wait()` で進めて結果を受け取る。
 |<<src_bfm_dif-bfm_dif_read_start,`bfm_dif_read_start(c, off, dst, nblocks, dif)`>> |アプリケーションが、T10-DIF の形を変える read を、終わるのを待たずに始めるための関数。待つ間にほかの処理をしたいときに使い、`bfm_dif_poll()` か `bfm_dif_wait()` で進めて結果を受け取る。
 |<<src_bfm_dif-bfm_dif_poll,`bfm_dif_poll(c, err)`>> |アプリケーションが、`bfm_dif_write_start()` / `bfm_dif_read_start()` で始めた転送を待たずに進め、終わったかどうかと結果を知るための関数。終わるまで繰り返し呼ぶ。
 |<<src_bfm_dif-bfm_dif_wait,`bfm_dif_wait(c, err)`>> |アプリケーションが、始めた DIF の転送が終わるまで待って結果を受け取るための関数。進まなくなったときは、決めた時間で時間切れにして戻る。
-|<<src_bfm_dif-bfm_dif_hw_supported,`bfm_dif_hw_supported()`>> |アプリケーションが、NIC の署名オフロード(`BFM_DIF_HW`)を指定できるかを確かめるための関数。使えないときは CPU で形を変える `BFM_DIF_SW` を使う。ポートの立ち上げが済む前は、使えないと答える。
+|<<src_bfm_dif-bfm_dif_hw_supported,`bfm_dif_hw_supported()`>> |アプリケーションが、NIC の署名オフロード(`BFM_DIF_HW`)を指定できるかを確かめるための関数。使えないときは CPU(Central Processing Unit の略。プロセッサ) で形を変える `BFM_DIF_SW` を使う。ポートの立ち上げが済む前は、使えないと答える。
 |<<src_bfm_dif-bfm_dif_make_pi,`bfm_dif_make_pi(data, app_tag, ref_tag, pi)`>> |アプリケーションが、PI つきのデータ(検査する操作で送るブロック)を自分で用意するための関数。データ 512 バイトと tag の値を渡すと、そのデータの後ろに置く 8 バイトの PI が得られる。立ち上げの前でも使える。
 2+h|FW の更新
 |<<src_bfm_fw-bfm_fw_update,`bfm_fw_update(port, img, len, mode)`>> |アプリケーションが、ConnectX のフラッシュの FW を新しい版に書き換えるための関数。FW 自身に今の像とは別の置き場へ書かせて確かめさせるので、途中で止まっても前の FW で起動できる。確かめるだけ(切り替えない)の形もあり、本番の前に像が装置に合うかを試せる。待たずに少しずつ進めるので、終わるまで呼び続ける。
 |<<src_bfm_fw-bfm_fw_update_cancel,`bfm_fw_update_cancel(port)`>> |アプリケーションが、進めている FW の更新をやめるための関数。頼んだ後も `bfm_fw_update()` を呼び続けると、取り消して手順を手放してから終わる。切り替えの後は取り消せない。
-|<<src_bfm_core-bfm_fw_reset,`bfm_fw_reset(port)`>> |電源を入れ直さずに、`bfm_fw_update()` で書いて切り替えた新しい FW を有効にするため、ConnectX のカードをリセットする関数(Linux の devlink の `fw_activate` にあたる)。アプリケーションが、ほかのコアが bfmem を使っていないときに 1 つのコアから、`BFM_INPROGRESS` 以外が返るまで呼び続ける。済むと bfmem は止まっていて、次の `bfm_run()` で新しい FW で立ち上げ直す。
+|<<src_bfm_core-bfm_fw_reset,`bfm_fw_reset(port)`>> |電源を入れ直さずに、`bfm_fw_update()` で書いて切り替えた新しい FW を有効にするため、ConnectX のカードをリセットする関数(Linux の devlink(ネットワークの装置を管理する Linux の仕組みとコマンド)の `fw_activate` にあたる)。アプリケーションが、ほかのコアが bfmem を使っていないときに 1 つのコアから、`BFM_INPROGRESS` 以外が返るまで呼び続ける。済むと bfmem は止まっていて、次の `bfm_run()` で新しい FW で立ち上げ直す。
 2+h|情報
-|<<src_bfm_ops-bfm_inline_max,`bfm_inline_max()`>> |アプリケーションが、データを WQE に埋め込んで送れる write の最大の長さを知るための関数。`bfm_write_post()` で書ける長さの上限であり、`bfm_write()` などがこの長さまでは速い形で送る。
+|<<src_bfm_ops-bfm_inline_max,`bfm_inline_max()`>> |アプリケーションが、データを WQE(Work Queue Element の略。NIC への 1 つの仕事の指示) に埋め込んで送れる write の最大の長さを知るための関数。`bfm_write_post()` で書ける長さの上限であり、`bfm_write()` などがこの長さまでは速い形で送る。
 |<<src_bfm_ops-bfm_bf_active,`bfm_bf_active(c)`>> |アプリケーションや試験が、その接続が BlueFlame(NIC への指示を 1 回の書き込みで届ける仕組み)を使えているかを知るための関数。遅延を測るときなどに、状態として表示する。
 |<<src_bfm_ops-bfm_last_syndrome,`bfm_last_syndrome(c)`>> |アプリケーションが、転送がエラー完了で失敗したときに、NIC が報告した理由の番号(syndrome)を知り、原因を調べるための関数。
 |<<src_bfm_ops-bfm_strerror,`bfm_strerror(rc)`>> |アプリケーションが、ライブラリの関数の戻り値を、表示やログのための説明の文字列にするための関数。
@@ -98,14 +100,14 @@ bfmem の関数のうち、外から使うもの。関数名を押すと、そ�
 
 === 移植層が実装する関数(`include/bfm_port.h`)
 
-移植するときに作る関数。ライブラリの本体はこれだけを通して OS に触れる。Linux 版(`port/linux_vfio/port_linux.c`)と VxWorks 版(`port/vxworks/port_vxworks.c`)の節へ飛べる。
+移植するときに作る関数。ライブラリの本体はこれだけを通して OS(Operating System の略) に触れる。Linux 版(`port/linux_vfio/port_linux.c`)と VxWorks(Wind River 社のリアルタイム OS。bfmem の本番の環境) 版(`port/vxworks/port_vxworks.c`)の節へ飛べる。
 
 [cols="3,1,1,6",options="header"]
 |===
 |関数 |Linux |VxWorks |説明
-|`bfm_port_init()` |<<port_linux_vfio_port_linux-bfm_port_init,節へ>> |<<port_vxworks_port_vxworks-bfm_port_init,節へ>> |ライブラリが、最初の `bfm_run()` で(ポートの立ち上げより前に)1 回だけ呼ぶ、移植層を使えるようにする関数。呼ぶと、使うポートの装置に設定空間と BAR0 から触れるようになり、DMA 領域と公開メモリが CPU と NIC の両方から同じアドレスで触れるようになり、時刻が取れるようになる。移植する人は、この関数でこれらを用意する。
+|`bfm_port_init()` |<<port_linux_vfio_port_linux-bfm_port_init,節へ>> |<<port_vxworks_port_vxworks-bfm_port_init,節へ>> |ライブラリが、最初の `bfm_run()` で(ポートの立ち上げより前に)1 回だけ呼ぶ、移植層を使えるようにする関数。呼ぶと、使うポートの装置に設定空間と BAR0(Base Address Register 0 の略。装置のレジスタを CPU のアドレスに見せる窓の 0 番) から触れるようになり、DMA(Direct Memory Access の略。装置が CPU を通さずにメモリを読み書きすること) 領域と公開メモリが CPU と NIC の両方から同じアドレスで触れるようになり、時刻が取れるようになる。移植する人は、この関数でこれらを用意する。
 |`bfm_port_fini()` |<<port_linux_vfio_port_linux-bfm_port_fini,節へ>> |<<port_vxworks_port_vxworks-bfm_port_fini,節へ>> |ライブラリが、`bfm_shutdown()` で全部のポートを止めた後に、`bfm_port_init()` で取ったもの(装置・メモリの対応づけなど)を返すために呼ぶ関数。Linux 版では `bfm_port_init()` の途中で失敗したときの後始末にも使う。移植する人は、`bfm_port_init()` で取ったものを返す処理を用意する。
-|`bfm_port_pci_read32(port, off)` |<<port_linux_vfio_port_linux-bfm_port_pci_read32,節へ>> |<<port_vxworks_port_vxworks-bfm_port_pci_read32,節へ>> |ライブラリが、ポートの立ち上げで装置の PCIe の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。移植する人は、ポートの番号で選んだ装置の設定空間から 32bit を読む関数を用意する。Linux 版は VFIO を通して読む。
+|`bfm_port_pci_read32(port, off)` |<<port_linux_vfio_port_linux-bfm_port_pci_read32,節へ>> |<<port_vxworks_port_vxworks-bfm_port_pci_read32,節へ>> |ライブラリが、ポートの立ち上げで装置の PCIe(PCI Express の略。CPU と装置をつなぐバス)の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。移植する人は、ポートの番号で選んだ装置の設定空間から 32bit を読む関数を用意する。Linux 版は VFIO(Virtual Function I/O の略。Linux で装置をユーザ空間のプログラムへ直接渡す仕組み) を通して読む。
 |`bfm_port_pci_write32(port, off, val)` |<<port_linux_vfio_port_linux-bfm_port_pci_write32,節へ>> |<<port_vxworks_port_vxworks-bfm_port_pci_write32,節へ>> |ライブラリが、ポートの立ち上げと停止で装置の PCIe の設定空間へ書くための関数(Bus Master の入り切り・BAR0 の大きさを測る・装置のリセットなど)。移植する人は、ポートの番号で選んだ装置の設定空間へ 32bit を書く関数を用意する。Linux 版は VFIO を通して書く。
 |`bfm_port_up_read32(port, off)` |<<port_linux_vfio_port_linux-bfm_port_up_read32,節へ>> |<<port_vxworks_port_vxworks-bfm_port_up_read32,節へ>> |カードのリセット(`bfm_fw_reset()`)で、ポートの装置の上流のポート(ルートポートか PCIe スイッチの下りポート)の設定空間を読むための関数。リンクの制御・状態を見るのに使う。移植する人は、装置のバスを下に持つブリッジの設定空間を読む関数を用意する。Linux 版は sysfs の木で 1 つ上の装置の config を読む。
 |`bfm_port_up_write32(port, off, val)` |<<port_linux_vfio_port_linux-bfm_port_up_write32,節へ>> |<<port_vxworks_port_vxworks-bfm_port_up_write32,節へ>> |カードのリセットで、上流のポートの Link Control(Link Disable)か Bridge Control(Secondary Bus Reset)を書いて PCIe のリンクを落とし・戻すための関数。移植する人は、上流のポートの設定空間へ書く関数を用意する。
@@ -113,10 +115,10 @@ bfmem の関数のうち、外から使うもの。関数名を押すと、そ�
 |`bfm_port_pci_hw_write32(port, off, val)` |<<port_linux_vfio_port_linux-bfm_port_pci_hw_write32,節へ>> |<<port_vxworks_port_vxworks-bfm_port_pci_hw_write32,節へ>> |カードのリセットで初期値に戻った設定空間(BAR・Command・Max Payload Size など)を、装置そのものへ書き戻すための関数。移植する人は、OS の仮想化を通さずに装置へ届く書き方を用意する。
 |`bfm_port_bar0_map(port, bar_phys, bar_size)` |<<port_linux_vfio_port_linux-bfm_port_bar0_map,節へ>> |<<port_vxworks_port_vxworks-bfm_port_bar0_map,節へ>> |ライブラリが、ポートの立ち上げで PCIe の設定を済ませた後に、装置のレジスタ(BAR0)を CPU から触れるようにするために呼ぶ関数。返った先頭から、FW のコマンドの受け渡しやドアベルの書き込みができるようになる。移植する人は、BAR0 をキャッシュしない属性で張った先頭を返す関数を用意する。
 |`bfm_port_bar0_unmap(port)` |<<port_linux_vfio_port_linux-bfm_port_bar0_unmap,節へ>> |<<port_vxworks_port_vxworks-bfm_port_bar0_unmap,節へ>> |ライブラリが、ポートを止めるときに Bus Master を落とした後で、`bfm_port_bar0_map()` で張った BAR0 の窓を外すために呼ぶ関数。移植する人は、`bfm_port_bar0_map()` で張ったものを外す処理を用意する。
-|`bfm_port_bar0_wc(port, off, len)` |<<port_linux_vfio_port_linux-bfm_port_bar0_wc,節へ>> |<<port_vxworks_port_vxworks-bfm_port_bar0_wc,節へ>> |ライブラリが、接続ごとの UAR(ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになる。NULL が返れば BlueFlame を使わずにドアベルだけで動かすので、移植する人は、用意できない環境では NULL を返せばよい。
+|`bfm_port_bar0_wc(port, off, len)` |<<port_linux_vfio_port_linux-bfm_port_bar0_wc,節へ>> |<<port_vxworks_port_vxworks-bfm_port_bar0_wc,節へ>> |ライブラリが、接続ごとの UAR(User Access Region の略。ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになる。NULL が返れば BlueFlame を使わずにドアベルだけで動かすので、移植する人は、用意できない環境では NULL を返せばよい。
 |`bfm_port_bar0_wc_release(port, off, len)` |<<port_linux_vfio_port_linux-bfm_port_bar0_wc_release,節へ>> |<<port_vxworks_port_vxworks-bfm_port_bar0_wc_release,節へ>> |ライブラリが、ポートを止めるときに接続を畳んだ後で、`bfm_port_bar0_wc()` で write-combining にした UAR のページを返すために呼ぶ関数。移植する人は、`bfm_port_bar0_wc()` で用意したものを元に戻す処理を用意する(何も取っていなければ何もしなくてよい)。
 |`bfm_port_time_ns()` |<<port_linux_vfio_port_linux-bfm_port_time_ns,節へ>> |<<port_vxworks_port_vxworks-bfm_port_time_ns,節へ>> |ライブラリが、FW のコマンドや接続の手順の時間切れを判定し、状態遷移の記録に時刻を残すための関数。立ち上げ・接続・切断は回って待たないので、待つところでは毎回この時刻を見て経った時間を測る。移植する人は、単調に増えるナノ秒の時刻を返す関数を用意する(分解能は粗くてよい)。
-|`bfm_port_delay_us(us)` |<<port_linux_vfio_port_linux-bfm_port_delay_us,節へ>> |<<port_vxworks_port_vxworks-bfm_port_delay_us,節へ>> |指定したマイクロ秒だけ待つための関数。移植層の決まりとして用意するが、ライブラリ本体(`src/`)からは呼ばない(本体は待たずに `bfm_port_time_ns()` で時間を見る)。Linux 版では `cpu_init()` が TSC の周波数を OS の時計と比べて測るときに使う。
+|`bfm_port_delay_us(us)` |<<port_linux_vfio_port_linux-bfm_port_delay_us,節へ>> |<<port_vxworks_port_vxworks-bfm_port_delay_us,節へ>> |指定したマイクロ秒だけ待つための関数。移植層の決まりとして用意するが、ライブラリ本体(`src/`)からは呼ばない(本体は待たずに `bfm_port_time_ns()` で時間を見る)。Linux 版では `cpu_init()` が TSC(Time Stamp Counter の略。CPU の中で一定の速さで増える時刻のカウンタ) の周波数を OS の時計と比べて測るときに使う。
 |`bfm_port_cpu_id()` |<<port_linux_vfio_port_linux-bfm_port_cpu_id,節へ>> |<<port_vxworks_port_vxworks-bfm_port_cpu_id,節へ>> |ライブラリが、接続の状態遷移の記録に、どのコアが状態を進めたかを残すための関数(`bfm_run()` は複数のコアから呼ばれる)。移植する人は、今動いているコアを見分けられる番号を返す関数を用意する。Linux 版は `taskset` などと同じ OS の CPU の番号を返す。
 |`bfm_port_log(fmt, ...)` |<<port_linux_vfio_port_linux-bfm_port_log,節へ>> |<<port_vxworks_port_vxworks-bfm_port_log,節へ>> |ライブラリが、立ち上げの経過・注意・失敗の理由などの文字を表示するための関数(本体の表示はすべてこれを通る)。移植する人は、`printf` と同じ書式を受け取って、その環境で見える所(標準出力やコンソール)へ出す関数を用意する。Linux 版は標準出力へ出し、すぐに表示されるようにする。
 |===
@@ -146,25 +148,25 @@ bfmem の関数のうち、外から使うもの。関数名を押すと、そ�
    破線 = 関数ポインタ経由・OS から呼ばれるもの。
 ** `BFM_LOG()` / `BFM_DBG()` は `bfm_port_log()` の呼び出しとして数える。
 ** 移植層(`bfm_port_*`)は Linux 版と VxWorks 版の 2 つの実装がある。ライブラリの関数の関係図には両方を出す(下の小さい字のファイル名で見分ける)。
-* 図はすべて draw.io の「編集できる SVG」(`images/*.drawio.svg`)。そのまま表示でき、draw.io で開くと編集できる。
+* 図はすべて draw.io の「編集できる SVG(Scalable Vector Graphics の略。拡大しても崩れない図のファイルの形式)」(`images/*.drawio.svg`)。そのまま表示でき、draw.io で開くと編集できる。
 * この文書と図は `doc/spec/gen.py` で、ソースと `doc/spec/desc/*.json` から作る。ソースを直したら作り直すこと。
 
 == ConnectX(mlx5)の仕様の要点
 
-bfmem が使う範囲の ConnectX の仕様をまとめる。値はソース(`src/bfm_internal.h`・`src/mlx5_*.c`・`src/bfm_ops.c`・`src/bfm_pci.c`)に
+bfmem が使う範囲の ConnectX の仕様をまとめる。mlx5 は、ConnectX-4 以降を扱う Linux のドライバの名前で、その世代の ConnectX の呼び名にも使う。値はソース(`src/bfm_internal.h`・`src/mlx5_*.c`・`src/bfm_ops.c`・`src/bfm_pci.c`)に
 書いてあるものと同じで(FW の更新とカードのリセットは `src/bfm_fw.c`・`src/bfm_core.c`)、もとは Linux の mlx5 のヘッダ(`include/linux/mlx5/mlx5_ifc.h`・`device.h`・`qp.h`)と、
-Linux の mlx5_core / mlx5_ib の手順。実機で確かめたのは ConnectX-4 Lx だけ(FW 14.29 と 14.32)。
+Linux の mlx5_core / mlx5_ib(ConnectX-4 以降の Linux のドライバ。mlx5_ib はその RDMA(Remote Direct Memory Access の略。相手のメモリを相手の CPU を通さずに読み書きすること)の部分)の手順。実機で確かめたのは ConnectX-4 Lx だけ(FW 14.29 と 14.32)。
 ConnectX-4〜7 の違いへの備えは、この章の最後に書く。
 
-* ConnectX との受け渡しは、*数も構造もすべてビッグエンディアン*(初期化セグメント・コマンド・WQE・CQE・EQE・doorbell record)。
+* ConnectX との受け渡しは、*数も構造もすべてビッグエンディアン*(初期化セグメント・コマンド・WQE・CQE(Completion Queue Element の略。完了の知らせ 1 つ)・EQE(Event Queue Element の略。イベントの知らせ 1 つ)・doorbell record)。
   bfmem は `bfm_wr16be()` などのバイト順の関数で読み書きする。例外は atomic の元の値(<<cx-wqe,WQE と CQE>>)。
-* NIC に渡すアドレスは CPU のポインタの値そのもの(VxWorks は論理 = 物理、Linux は仮想 = IOVA に張る)。
-* 割り込みは使わない。EQ と CQ は arm せず、CPU が見に行く(ポーリング)。
+* NIC に渡すアドレスは CPU のポインタの値そのもの(VxWorks は論理 = 物理、Linux は仮想 = IOVA(I/O Virtual Address の略。装置から見えるアドレス) に張る)。
+* 割り込みは使わない。EQ(Event Queue の略。NIC がイベントの知らせを積むリング) と CQ(Completion Queue の略。NIC が完了の知らせを積むリング) は arm せず、CPU が見に行く(ポーリング)。
   *arm* は、「次に何か来たら知らせて」と NIC に頼む操作。CQ を arm すると、次の CQE を書いたときに NIC が EQ に完了の EQE を出す。
-  EQ を arm すると、次の EQE を書いたときに NIC が割り込み(MSI-X)を上げる。どちらも 1 回知らせるごとに頼み直す。
+  EQ を arm すると、次の EQE を書いたときに NIC が割り込み(MSI-X。Message Signaled Interrupts eXtended の略。PCIe のメッセージで出す割り込み)を上げる。どちらも 1 回知らせるごとに頼み直す。
   bfmem はどちらも頼まないので、CQE を書いても EQE は来ず、EQE を書いても割り込みは来ない。CPU が CQ と EQ のリングの owner を読んで、
   新しい CQE・EQE を見つける。そのため EQ に来るのは、CQ の完了以外のイベント(エラー・リンクの変化・FW のページ要求)だけになる。
-* ConnectX のポート(PCIe の機能)ごとに装置 `bfm_dev_t`(`g_bfm_dev[BFM_MAX_PORT]`)を 1 つ持ち、この章に書く PCIe の設定・FW の起動・コマンド・EQ・GSI は、どれもポートごとに行う。
+* ConnectX のポート(PCIe の機能)ごとに装置 `bfm_dev_t`(`g_bfm_dev[BFM_MAX_PORT]`)を 1 つ持ち、この章に書く PCIe の設定・FW の起動・コマンド・EQ・GSI(General Services Interface の略。接続の確立などの管理のメッセージをやり取りする、決まった番号 1 の QP(Queue Pair の略。送る側と受ける側のキューの組で、通信の端点)) は、どれもポートごとに行う。
 
 [[cx-block]]
 === ブロック図
@@ -177,26 +179,26 @@ image::hw_block.drawio.svg[ConnectX とホストのブロック図]
 [cols="1,3,3",options="header"]
 |===
 |経路 |中身 |bfmem の場所
-|① 設定空間 |装置の確認・FLR・BAR0 の割り当て・Memory Space / Bus Master・MRRS。 +
-カードのリセットでは、上流のポートでリンクを落とし、戻った装置の設定空間を書き戻す |`bfm_pci_setup_step()`(VxWorks は ECAM を直接、Linux は VFIO の設定空間)。 +
+|① 設定空間 |装置の確認・FLR(Function Level Reset の略。PCIe の function 1 つだけのリセット)・BAR0 の割り当て・Memory Space / Bus Master・MRRS(Max Read Request Size の略。装置が 1 回の DMA の読み出しで頼める最大の大きさ)。 +
+カードのリセットでは、上流のポートでリンクを落とし、戻った装置の設定空間を書き戻す |`bfm_pci_setup_step()`(VxWorks は ECAM(Enhanced Configuration Access Mechanism の略。PCIe の設定空間をメモリの番地で読み書きする方式) を直接、Linux は VFIO の設定空間)。 +
 リセットは `bfm_pci_reset_step()`(VxWorks は ECAM、Linux は sysfs の config)
 |② 初期化セグメント |FW の版の確認、FW の初期化の完了待ち、コマンドキューの登録、コマンドのドアベル |`mlx5_hca_init_step()`・`mlx5_cmd_init()`・`mlx5_cmd_run()`
-|③ UAR ページ |WQE のドアベル・BlueFlame(WQE そのものを MMIO で書く)、EQ のドアベル |`post()`・`gsi_send()`・`mlx5_eq_update_ci()`
-|④ DMA(DMA 領域) |CPU が書いて NIC が読むもの: コマンドの入力・メールボックス、WQE(SQ・RQ)、送るデータ、doorbell record。 +
+|③ UAR ページ |WQE のドアベル・BlueFlame(WQE そのものを MMIO(Memory-Mapped I/O の略。装置のレジスタをメモリと同じように読み書きすること) で書く)、EQ のドアベル |`post()`・`gsi_send()`・`mlx5_eq_update_ci()`
+|④ DMA(DMA 領域) |CPU が書いて NIC が読むもの: コマンドの入力・メールボックス、WQE(SQ(Send Queue の略。送る仕事(WQE)を積むリング)・RQ(Receive Queue の略。受信の枠(WQE)を積むリング))、送るデータ、doorbell record。 +
 NIC が書いて CPU が読む(刈り取る)もの: コマンドの出力、CQE、EQE、read で読んだデータ、GSI で受け取ったメッセージ。 +
-FW に渡したページは、NIC が自分の作業域(ICM)として読み書きする(CPU は触らない) |`bfm_mem_alloc()` で切り出した領域
-|⑤ DMA(公開メモリ) |相手の bfmem からの write / read / atomic を、NIC が CPU を通さずに処理する |MKey(rkey)で範囲を決めるだけ
+FW に渡したページは、NIC が自分の作業域(ICM。InfiniHost Context Memory の略。FW が作業域に使うホストのメモリ)として読み書きする(CPU は触らない) |`bfm_mem_alloc()` で切り出した領域
+|⑤ DMA(公開メモリ) |相手の bfmem からの write / read / atomic を、NIC が CPU を通さずに処理する |MKey(Memory Key の略。NIC に使わせるメモリの範囲と権限を指す鍵。ここでは相手に使わせる rkey = remote key)で範囲を決めるだけ
 |===
 
 [[cx-if]]
 === ドライバとのインターフェースの概要
 
-ConnectX は「FW が管理する資源(QP・CQ・EQ・MKey・PD・UAR)」と「ホストのメモリに置くリング」の組で動く。
+ConnectX は「FW が管理する資源(QP・CQ・EQ・MKey・PD(Protection Domain の略。QP と MKey を組にする保護の単位)・UAR)」と「ホストのメモリに置くリング」の組で動く。
 ドライバは次の順に関わる。
 
-. *FW を起こす*: 初期化セグメントでコマンドキューを教え、コマンドで HCA を有効にし、FW が求めるページ(ICM)を渡す(<<cx-boot>>)。
+. *FW を起こす*: 初期化セグメントでコマンドキューを教え、コマンドで HCA(Host Channel Adapter の略。InfiniBand での NIC の呼び名) を有効にし、FW が求めるページ(ICM)を渡す(<<cx-boot>>)。
 . *資源を作る*: コマンド(`CREATE_EQ`・`CREATE_CQ`・`CREATE_QP`・`CREATE_MKEY` など)で作り、番号(qpn・cqn・eqn・MKey)を受け取る。
-  リング(WQ・CQ・EQ)の置き場所はホストのメモリで、コマンドの入力の最後にページ(4KiB)ごとの物理アドレスの表(PAS)を付けて渡す(<<cx-cmd>>)。
+  リング(WQ(Work Queue の略。SQ・RQ のこと)・CQ・EQ)の置き場所はホストのメモリで、コマンドの入力の最後にページ(4KiB)ごとの物理アドレスの表(PAS。physical addresses の略。ページごとの物理アドレスの表)を付けて渡す(<<cx-cmd>>)。
 . *データを出す*: WQE をリングに書いて doorbell record を進め、UAR のドアベル(または BlueFlame)を叩く。
   完了は NIC が CQ のリングに CQE を書いて知らせる(<<cx-qp>>・<<cx-wqe>>)。
 . *イベントを受ける*: エラー・リンクの変化・FW のページ要求は EQ に EQE が来る(<<cx-eq>>)。
@@ -213,7 +215,7 @@ ConnectX は「FW が管理する資源(QP・CQ・EQ・MKey・PD・UAR)」と「
 |コマンドキュー・メールボックス |ホストのメモリ(DMA 領域) |CPU → FW → CPU |FW → CPU |CPU が入力を書いて ownership = 1(持ち主を FW)にし、ドアベルを書く。FW が読んで処理し、出力を書いて ownership = 0 に戻す。CPU が出力を読む
 |FW に渡すページ(ICM) |ホストのメモリ(DMA 領域) |NIC |NIC |CPU は `MANAGE_PAGES` で物理アドレスを渡すだけ。中身は NIC が作業域として読み書きする(返してもらわない)
 |SQ のリング |ホストのメモリ |CPU |NIC |CPU が WQE を積み、doorbell record[1] とドアベル(または BlueFlame)で知らせる。NIC が WQE を読んで実行する(BlueFlame で受けた WQE はリングを読まない)。刈り取ったことは CQE で返る
-|RQ のリング(GSI だけ) |ホストのメモリ |CPU |NIC |CPU が受信の枠(WQE)を積み、doorbell record[0] で知らせる(MMIO のドアベルは無い)。NIC がメッセージを受けたときに WQE を読み、その枠へ書く。RC の QP の RQ は作るが使わない
+|RQ のリング(GSI だけ) |ホストのメモリ |CPU |NIC |CPU が受信の枠(WQE)を積み、doorbell record[0] で知らせる(MMIO のドアベルは無い)。NIC がメッセージを受けたときに WQE を読み、その枠へ書く。RC(Reliable Connected の略。相手と 1 対 1 で、届いたことを確かめながら送る QP の種類) の QP の RQ は作るが使わない
 |CQ のリング |ホストのメモリ |NIC |CPU |NIC が SQ・RQ の完了の CQE を積む。CPU が owner を見て読み、CQ の doorbell record に読んだ数を書いて返す
 |EQ のリング |ホストのメモリ |NIC |CPU |NIC が EQE(イベント)を積む。CPU が owner を見て読み、EQ のドアベル(UAR + 0x048)に読んだ数を書いて返す
 |doorbell record |ホストのメモリ(QP・CQ ごとに 64 バイト) |CPU |NIC |SQ / RQ に積んだ数・CQ から読んだ数。NIC が DMA で読む
@@ -225,17 +227,17 @@ ConnectX は「FW が管理する資源(QP・CQ・EQ・MKey・PD・UAR)」と「
 
 ドライバ(CPU)・ホストのメモリ・ConnectX・相手の間のやり取りを、時間の順に上から下へ並べる。矢印の文字の頭で種類を分ける。
 
-* *MMIO 読み / 書き*: CPU が BAR0(初期化セグメント・UAR ページ)を直接読み書きする。BlueFlame の窓は WC、それ以外は UC。
+* *MMIO 読み / 書き*: CPU が BAR0(初期化セグメント・UAR ページ)を直接読み書きする。BlueFlame の窓は WC(write-combining の略。CPU が書き込みをまとめて出すメモリの種類)、それ以外は UC(uncacheable の略。キャッシュを通さず、書いた順にそのまま出すメモリの種類)。
 * *書く / 読む*(CPU → ホストのメモリ): CPU が普通にメモリを読み書きする。NIC はそれを DMA で読む / NIC が DMA で書いたものを CPU が読む。
 * *DMA 読み / 書き*(ConnectX → ホストのメモリ): NIC がバスマスタとしてホストのメモリを読み書きする。
 * *コマンド X*: 図の「コマンドを 1 つ出す」の段の手順(entry とメールボックスを書く → ドアベル → FW が処理 → 完了を受け取る。完了までは呼ばれるたびに 1 回ずつ見る)をまとめて 1 本の矢印にしたもの。
-* *RoCE v2*: ワイヤ上のパケット(UDP / IPv4 の上の IB の RC)。
+* *RoCE v2*(RoCE は RDMA over Converged Ethernet の略。RDMA を Ethernet の上で行う方式。v2 はその第 2 版): ワイヤ上のパケット(UDP(User Datagram Protocol の略)/ IPv4(Internet Protocol version 4 の略)の上の IB(InfiniBand の略。RDMA のためのネットワークの規格)の RC)。
 * 破線は応答。四角は、その者の中での処理。
 
 .ラダーチャート(FW の起動・コマンド・ページの受け渡し・資源の作成・停止)
 image::hw_ladder_boot.drawio.svg[ラダーチャート(起動・コマンド・資源)]
 
-RQ を使うのは、接続の確立のメッセージ(REQ / REP / BYE)をやり取りする GSI(QP1、UD)だけ。GSI の送受信を次の図に描く
+RQ を使うのは、接続の確立のメッセージ(REQ(request の略。接続の要求) / REP(reply の略。要求への応答) / BYE(切断の知らせ))をやり取りする GSI(QP1、UD(Unreliable Datagram の略。宛先をメッセージごとに決め、届いたかを確かめない QP の種類))だけ。GSI の送受信を次の図に描く
 (掛け側が REQ を送って REP を受ける向き。受け側は REQ を受けて REP を送る、の逆向きで、手順は同じ)。
 GSI の送信は BlueFlame を使わない(UC のドアベル)。
 
@@ -259,7 +261,7 @@ image::hw_ladder_data_peer.drawio.svg[ラダーチャート(データの転送�
 * BlueFlame 無効: CPU は UC のドアベルへ WQE の先頭 8 バイトだけを書く。NIC は SQ のリングから WQE を DMA で読んでから実行するので、
   BlueFlame 有効より DMA の読み出しが 1 往復多い。
 * 221 バイト以上の write は、CPU が送るデータを中継バッファへ写し、WQE の data セグメントで中継バッファを指す。NIC は中継バッファを
-  DMA で読み、経路 MTU(既定 1024 バイト)ごとのパケット(First / Middle / Last)に分けて送る。33 バイト以上の read の応答も同じく
+  DMA で読み、経路 MTU(Maximum Transmission Unit の略。1 つのパケットで送れる最大の大きさ。既定 1024 バイト)ごとのパケット(First / Middle / Last)に分けて送る。33 バイト以上の read の応答も同じく
   MTU ごとに分かれて届き、NIC が 1 つずつ中継バッファへ DMA で書く。1 回に運ぶのは中継バッファ(既定 64KiB)までで、超える分は
   CQE で完了を確かめてから同じ手順を繰り返す。
 * 完了は CQE を CPU が見に行って知る(割り込みは使わない)。CQ の doorbell record は、NIC が CQ の空きを知るためのもの。
@@ -275,8 +277,8 @@ image::hw_ladder_data_peer.drawio.svg[ラダーチャート(データの転送�
 [cols="1,2,4",options="header"]
 |===
 |位置 |名前 |bfmem がすること
-|0x00 |Vendor ID / Device ID |0x15b3 で、ConnectX-4〜7 の PF の Device ID(0x1013〜0x1021)であることを確かめる
-|0x04 |Command(下位 16bit) |BAR0 を測る間は Memory Space(bit1)と Bus Master(bit2)を落とす。最後に Memory Space・Bus Master・INTx Disable(bit10)を立てる。止めるときは Bus Master を落とす。上位 16bit の Status は書いて 1 を消すビットなので 0 を書く
+|0x00 |Vendor ID / Device ID |0x15b3 で、ConnectX-4〜7 の PF(Physical Function の略。PCIe の装置の、本体の function) の Device ID(0x1013〜0x1021)であることを確かめる
+|0x04 |Command(下位 16bit) |BAR0 を測る間は Memory Space(bit1)と Bus Master(bit2)を落とす。最後に Memory Space・Bus Master・INTx(PCI の昔からある、信号線で出す割り込み) Disable(bit10)を立てる。止めるときは Bus Master を落とす。上位 16bit の Status は書いて 1 を消すビットなので 0 を書く
 |0x06 |Status(bit4 = Capabilities List) |PCIe Capability を探す前に確かめる
 |0x10 / 0x14 |BAR0(64bit のメモリ BAR) |64bit のメモリ BAR であることを確かめる。全部 1 を書いて大きさを測り、`g_bfm_bar0_addr` が 0 でなければ下位・上位に書く(種類のビット 3:0 は残す)
 |0x34 |Capabilities Pointer |PCIe Capability(ID 0x10)を探す
@@ -342,8 +344,8 @@ NIC が DMA で読む、ホストのメモリの 64 バイト(QP・CQ ごと)。
 [cols="2,1,4",options="header"]
 |===
 |もの |位置 |中身
-|QP |[0] |RQ に積んだ WQE の数(下位 16bit、BE)
-|QP |[1] |SQ に積んだ WQEBB の数(下位 16bit、BE)。ドアベルを叩く前に書く
+|QP |[0] |RQ に積んだ WQE の数(下位 16bit、BE(big endian の略。上位のバイトを先に置くバイト順))
+|QP |[1] |SQ に積んだ WQEBB(WQE Basic Block の略。WQE の 64 バイトの単位) の数(下位 16bit、BE)。ドアベルを叩く前に書く
 |CQ |[0] |CQ から読んだ CQE の数(consumer counter。下位 24bit、BE)。CQE を 1 個読むごとに書く
 |CQ |[1] |arm の印(bfmem は arm しないので 0 のまま)
 |===
@@ -356,11 +358,11 @@ NIC が DMA で読む、ホストのメモリの 64 バイト(QP・CQ ごと)。
 |===
 |番号 |名前 |bfmem がすること
 |0x7004 |HOST_ENDIANNESS |中身 0 を書く(Linux の mlx5_core と同じ)。HCA の能力を読む前
-|0x5003 |PMTU |ポート 1 の MTU。[4..5] 上限、[8..9] admin_mtu(書く)、[12..13] oper_mtu(今の値)。値はフレーム長(IP の MTU + 22)。`g_bfm_port_mtu` が 0 でなければ書く
-|0x5006 |PAOS |ポート 1 の状態。admin_status = UP(byte 2 = 1)と ase(byte 4 bit7)を書いて上げ、oper_status(byte 3 の下位 4bit)が 1 になるのを待つ(`g_bfm_link_wait_ms`)
-|0x907f |MCAM |FW の更新の前に読む。対応しているレジスタの印(<<cx-fw>>)
-|0x9060 / 0x9061 / 0x9062 / 0x9063 |MCQS / MCQI / MCC / MCDA |FW の更新(<<cx-fw>>)
-|0x9028 |MFRL |カードのリセットの前に level 3 を書く(<<cx-fw>>)
+|0x5003 |PMTU(Port MTU の略) |ポート 1 の MTU。[4..5] 上限、[8..9] admin_mtu(書く)、[12..13] oper_mtu(今の値)。値はフレーム長(IP の MTU + 22)。`g_bfm_port_mtu` が 0 でなければ書く
+|0x5006 |PAOS(Port Administrative and Operational Status の略) |ポート 1 の状態。admin_status = UP(byte 2 = 1)と ase(byte 4 bit7)を書いて上げ、oper_status(byte 3 の下位 4bit)が 1 になるのを待つ(`g_bfm_link_wait_ms`)
+|0x907f |MCAM(Management Capabilities Mask の略) |FW の更新の前に読む。対応しているレジスタの印(<<cx-fw>>)
+|0x9060 / 0x9061 / 0x9062 / 0x9063 |MCQS(Management Component Query Status の略) / MCQI(Management Component Query Information の略) / MCC(Management Component Control の略) / MCDA(Management Component Data Access の略) |FW の更新(<<cx-fw>>)
+|0x9028 |MFRL(Management Firmware Reset Level の略) |カードのリセットの前に level 3 を書く(<<cx-fw>>)
 |===
 
 FW の更新とカードのリセットのレジスタは 16 バイトより長いものがあるので、`src/bfm_fw.c` は自分の作業域で `ACCESS_REG` を組む
@@ -392,13 +394,13 @@ image::hw_boot.drawio.svg[立ち上げの手順]
 * *FW の初期化待ち*: initializing(0x1fc の bit31)が 0 になるまで、呼ばれるたびに読む。コマンドキューを登録する前と後の 2 回(登録の後は 10ms おいてから)。
   ConnectX-7 は FW の起動に長くかかることがあるので、上限は 120 秒にしてある。
 * *ENABLE_HCA*(0x104): この PCI function の HCA を FW の中で有効にする。この後の手順はこれが通っている前提。止めるときの `TEARDOWN_HCA` と対になる。
-* *ISSI*: コマンドの形式の版。`QUERY_ISSI` の応答の byte 108〜111(bit n = 版 n に対応)で版 1 があれば `SET_ISSI` で 1 にする。
+* *ISSI(Interface Step Sequence ID の略)*: コマンドの形式の版。`QUERY_ISSI` の応答の byte 108〜111(bit n = 版 n に対応)で版 1 があれば `SET_ISSI` で 1 にする。
   bfmem のコマンドは版 1 の形で書いてある(版 0 しか無い装置は対応表に無い)。
 * *FW に渡すページ*: 下の「FW に渡すページ」。boot と init の 2 回、`INIT_HCA` の後は EQ の要求に答える。
 * *HOST_ENDIANNESS* と *HCA の能力*: 上の表。能力は `INIT_HCA` の前に決める。
 * *INIT_HCA*(0x102): HCA を動かし始める。この後に資源(EQ・PD・MKey・CQ・QP)を作れる。
-* *ポートと RoCE*: PMTU・PAOS でポートを上げ、vport の roce_en を立て(立てないと `INIT2RTR` が断られる)、GID の表の 0 番に
-  自分の IPv4 から作った GID(::ffff:a.b.c.d)と MAC を入れる(RoCE v2、IPv4)。
+* *ポートと RoCE*: PMTU・PAOS でポートを上げ、vport(virtual port の略。NIC の中の論理的なポート)の roce_en を立て(立てないと `INIT2RTR`(QP を RTR = ready to receive の状態へ進めるコマンド)が断られる)、GID(Global Identifier の略。RoCE での相手のアドレス。IPv4 のアドレスから作る) の表の 0 番に
+  自分の IPv4 から作った GID(::ffff:a.b.c.d)と MAC(Media Access Control の略。Ethernet の装置のアドレス) を入れる(RoCE v2、IPv4)。
 
 ==== FW に渡すページ(ICM)
 
@@ -452,7 +454,7 @@ image::hw_mailbox.drawio.svg[コマンドとメールボックス]
 * メールボックスのブロックは 576 バイト(データ 512 + 後ろに next・ブロックの番号・token・signature)。bfmem は 1KiB おきに 9 個ずつ置くので、
   1 つのコマンドは入力・出力とも 16 + 9 x 512 = 4,624 バイトまで。
 * token・signature は使わない(0 のまま)。
-* 作るコマンドの入力は、16 バイトの頭(オペコード・op_mod など)+ コンテキスト(EQC・CQC・QPC・MKC)+ [272〜] ページの表(PAS。ページごとに 8 バイトの物理アドレス)の形。
+* 作るコマンドの入力は、16 バイトの頭(オペコード・op_mod など)+ コンテキスト(EQC(EQ context の略)・CQC(CQ context の略)・QPC(QP context の略)・MKC(MKey context の略))+ [272〜] ページの表(PAS。ページごとに 8 バイトの物理アドレス)の形。
   応答の [8..11] の下位 24bit に作った番号(qpn・cqn・MKey の上位 24bit など)が入る。
 
 ==== bfmem が使うコマンド
@@ -468,12 +470,12 @@ image::hw_mailbox.drawio.svg[コマンドとメールボックス]
 |0x108 |MANAGE_PAGES |ページを渡す(GIVE)・渡せないと伝える(CANT_GIVE)
 |0x109 |SET_HCA_CAP |能力を書く(general は今の値のまま、atomic はバイト順をホスト順に)
 |0x10a / 0x10b |QUERY_ISSI / SET_ISSI |コマンドの形式の版を 1 にする
-|0x200 / 0x202 |CREATE_MKEY / DESTROY_MKEY |自分用(lkey)・公開用(rkey)・T10-DIF の署名つき MKey
+|0x200 / 0x202 |CREATE_MKEY / DESTROY_MKEY |自分用(lkey = local key)・公開用(rkey)・T10-DIF の署名つき MKey
 |0x301 |CREATE_EQ |EQ を 1 本作る
 |0x400 / 0x401 |CREATE_CQ / DESTROY_CQ |QP ごとに 1 本
 |0x500 / 0x501 |CREATE_QP / DESTROY_QP |GSI(QP1)と、接続ごとの RC
-|0x502 / 0x503 / 0x504 |RST2INIT_QP / INIT2RTR_QP / RTR2RTS_QP |QP の状態を進める
-|0x600 |CREATE_PSV |T10-DIF のオフロード(PSV を 2 つ)
+|0x502 / 0x503 / 0x504 |RST2INIT_QP / INIT2RTR_QP / RTR2RTS_QP |QP の状態を RST(reset)→ INIT(initialized)→ RTR(ready to receive)→ RTS(ready to send)と進める
+|0x600 |CREATE_PSV |T10-DIF のオフロード(PSV(T10-DIF の検査・作成の途中の値を持つ NIC の中の資源。mlx5 の用語) を 2 つ)
 |0x754 / 0x755 |QUERY / MODIFY_NIC_VPORT_CONTEXT |MAC を読む(permanent_address)、roce_en を立てる
 |0x761 |SET_ROCE_ADDRESS |GID の表の 0 番に GID と MAC
 |0x800 |ALLOC_PD |保護ドメイン
@@ -484,8 +486,8 @@ image::hw_mailbox.drawio.svg[コマンドとメールボックス]
 [[cx-fw]]
 === FW の更新とカードのリセット
 
-フラッシュの FW の書き換え(`bfm_fw_update()`)は、FW 自身に書かせる。方式は Linux の mlx5_core + mlxfw と同じで、
-FW の中の更新の手順(FSM)を `ACCESS_REG` のレジスタで進める。書いた FW は、電源の入れ直しか、カードのリセット
+フラッシュの FW の書き換え(`bfm_fw_update()`)は、FW 自身に書かせる。方式は Linux の mlx5_core + mlxfw(Linux の、Mellanox の装置の FW を書き換える部品)と同じで、
+FW の中の更新の手順(FSM。finite state machine の略。状態機械)を `ACCESS_REG` のレジスタで進める。書いた FW は、電源の入れ直しか、カードのリセット
 (`bfm_fw_reset()`)で動き出す。どちらも待たずに進める(FW のコマンド・FSM の状態待ち・リンクの待ちで `BFM_INPROGRESS` を返す)。
 
 ==== 使うレジスタ
@@ -496,7 +498,7 @@ FW の中の更新の手順(FSM)を `ACCESS_REG` のレジスタで進める。�
 |0x907f |MCAM |72 バイト。byte 11 の bit0〜3 = MCQS・MCQI・MCC・MCDA に対応している。byte 18 bit0 = MFRL に対応している。HCA の能力の `mcam_reg` が 1 のときだけ読む
 |0x9060 |MCQS |部品(component)の一覧。16 バイト。[2..3] component_index を入れて読み、[6..7] identifier(1 = FW の像 BOOT_IMG)、byte 0 bit7 last_index_flag(最後の部品)
 |0x9061 |MCQI |部品の情報。頭 24 バイト + 情報。[2..3] component_index、byte 11 info_type(0 = 能力、1 = 版)、[22..23] data_size、byte 0 bit7 read_pending_component(1 = 次の起動の像)。
-能力は 24 バイト目から: [8..11] max_component_size、byte 12 の上位 4bit log_mcda_word_size、[14..15] mcda_max_write_size、byte 16 bit4 match_psid(PSID を確かめる)
+能力は 24 バイト目から: [8..11] max_component_size、byte 12 の上位 4bit log_mcda_word_size、[14..15] mcda_max_write_size、byte 16 bit4 match_psid(PSID(Parameter-Set IDentification の略。ボードの種類を表す番号) を確かめる)
 |0x9062 |MCC |FSM の命令と状態。32 バイト。byte 3 instruction(1 LOCK・2 RELEASE・3 UPDATE_COMPONENT・4 VERIFY_COMPONENT・6 ACTIVATE・8 CANCEL)、[6..7] component_index、[9..11] update_handle、[16..19] component_size。
 読むと byte 14 error_code、byte 15 の下位 4bit control_state(0 IDLE・1 LOCKED・3 DOWNLOAD・4 VERIFY・5 APPLY・6 ACTIVATE)
 |0x9063 |MCDA |部品のデータ。頭 16 バイト + データ。[1..3] update_handle、[4..7] offset、[10..11] size、16 バイト目からデータ(4 バイトずつ、ホスト順の値をビッグエンディアンで)
@@ -521,9 +523,9 @@ byte 5 の上位 3bit pci_reset_req_method(0 = Link Disable、1 = Secondary Bus 
 * 前後で MCQI の版(info_type 1)を読み、今動いている版と次の起動の版を表示する。
 
 MCDA で渡す部品は、配布の .bin(フラッシュ全体の像。ConnectX-4 Lx で 16MB)そのものではない(そのまま渡すと FW が受けない)。
-mstflint が MFA2 を作るとき・MCC で書くときと同じく(`FwExtract4MBImage()`)、像の目次(ITOC。先頭から 4KiB ごとに 64KiB まで探す。
-印は "ITOC" と決まった 12 バイト、頭と欄は 32 バイトで、最初の 7 語の CRC16(多項式 0x100b)を最後の語に持つ)を読み、
-相対番地の欄の終わりまでを渡す。先頭の 16 バイト(印 "MTFW")と、ボードごとの情報(MAC・GUID・VPD など。フラッシュの終わりに
+mstflint(NVIDIA が配る、ConnectX の FW の書き換えなどをする道具)が MFA2(Mellanox Firmware Archive 2 の略。いくつもの FW の像をまとめた配布の形式) を作るとき・MCC で書くときと同じく(`FwExtract4MBImage()`)、像の目次(ITOC(Image Table Of Contents の略。FW の像の目次)。先頭から 4KiB ごとに 64KiB まで探す。
+印は "ITOC" と決まった 12 バイト、頭と欄は 32 バイトで、最初の 7 語の CRC16(16 ビットの CRC。CRC は Cyclic Redundancy Check の略で、データの誤りを見つけるための検査の値。多項式 0x100b)を最後の語に持つ)を読み、
+相対番地の欄の終わりまでを渡す。先頭の 16 バイト(印 "MTFW")と、ボードごとの情報(MAC・GUID(Globally Unique Identifier の略)・VPD(Vital Product Data の略。型番・製造番号などのボードの情報) など。フラッシュの終わりに
 絶対番地で置かれる)を指す device_data の欄は 0xFF にして渡す。印・CRC が合わない(MFA2・zip・壊れたファイル)なら書かない。
 ConnectX-4 Lx の 14.29.1016 では、部品の上限 7MB・MCDA 1 回 128 バイトで、16,744,768 バイトの .bin のうち 4,840,404 バイトを渡す。
 
@@ -546,7 +548,7 @@ Link Disable を 500ms(0)か Secondary Bus Reset を 2ms(1)立てて戻す(`bfm_
 |===
 
 * リセットで設定空間は初期値に戻る(BAR が 0、Max Payload Size が 128)。Max Payload Size を戻さないと、上流のポートより小さいままで、
-  上流からの大きい TLP を受けられない。
+  上流からの大きい TLP(Transaction Layer Packet の略。PCIe の上でやり取りするパケット) を受けられない。
 * カードの全部の function がリセットされるので、OS がもう片方の function を使っていないこと(Linux なら 2 つの PF を両方 vfio-pci にする)。
 * ConnectX-4 Lx では reset_level 0xc8・落とし方 0 で、リンクは 43ms で上がり、立ち上げ直した bfmem に FW が新しい版を返した。
 * MCAM の MFRL の印は ConnectX-4 Lx の 14.29.1016 で 0・14.32.1912 で 1 だった(0 でも MFRL は読み書きできた)。bfmem は MCAM の印を見ずに
@@ -583,7 +585,7 @@ bfmem の QP は 2 種類。どちらも CQ を 1 本持ち、送受信で共有
 |数 |ポートごとに 1 本(`bfm_cm_init_step()` で作る) |接続の枠ごと(`bfm_cm_conn_step()` が確立のときに作り、畳むときに壊す)
 |使い道 |接続の確立(bfmem だけの REQ / REP / BYE)を相手の QP1 へ送る |相手のメモリへの write / read / atomic、T10-DIF
 |SQ |64 WQEBB(UD の SEND は 1 個 2 WQEBB) |256 WQEBB(16KiB)
-|RQ |256 x 16B。受信の枠(128 バイト = GRH 40 + メッセージ)を 128 個投稿しておく |256 x 16B(使わない)
+|RQ |256 x 16B。受信の枠(128 バイト = GRH(Global Route Header の略。IB のパケットの、GID の宛先を持つ頭) 40 + メッセージ)を 128 個投稿しておく |256 x 16B(使わない)
 |CQ |256 CQE |256 CQE
 |UAR |1 つ |接続の枠ごとに 1 つ(BlueFlame の窓を接続ごとに持つ)
 |===
@@ -608,20 +610,20 @@ image::hw_qp.drawio.svg[QP の持ち方]
 |[5..7] |pd |`ALLOC_PD` の番号
 |[8] |mtu(bit7:5)・log_msg_max(bit4:0) |経路 MTU(3 = 1024 など)、20
 |[9] / [10] |log_rq_size / log_sq_size(bit7:3) |RC は 8 / 8、GSI は 8 / 6
-|[11] |ts_format(bit7:6)・rlky(bit4) |RoCE の能力に合わせる / RST2INIT で rlky
+|[11] |ts_format(bit7:6。ts は time stamp)・rlky(bit4。reserved lkey の略。予約の lkey 0 を使えるようにする) |RoCE の能力に合わせる / RST2INIT で rlky
 |[13..15] |uar_page |その QP の UAR
-|[21..23] |remote_qpn |相手の QPN(INIT2RTR)
+|[21..23] |remote_qpn |相手の QPN(QP number の略。INIT2RTR で書く)
 |[24..67] |primary_address_path |[24+8] ack_timeout(bit7:3)、[24+9] 送り元の GID の番号(0)、[24+11] hop_limit(64)、[24+16..31] 相手の GID、[24+34..35] UDP の送信元ポート、[24+37] vhca_port_num(1)、[24+38..43] 相手の MAC
 |[113] |log_sra_max(bit7:5)・retry_count(bit2:0) |出せる read / atomic の数(自分の能力と相手が受け付ける数の小さいほう)、`g_bfm_retry_count`
-|[114] |rnr_retry(bit7:5)・fre(bit3) |7(無限)/ RC は fre(UMR を出せる。T10-DIF のオフロード)
-|[121..123] |next_send_psn |相手が名乗った PSN(RTR2RTS)
+|[114] |rnr_retry(bit7:5。RNR は receiver not ready の略。相手に受信の枠が無いときに送り直す回数)・fre(bit3。fast registration enable の略) |7(無限)/ RC は fre(UMR(User-mode Memory Registration の略。MKey の中身を WQE で書き換える操作) を出せる。T10-DIF のオフロード)
+|[121..123] |next_send_psn |相手が名乗った PSN(Packet Sequence Number の略。パケットの通し番号。RTR2RTS で書く)
 |[125..127] / [157..159] |cqn_snd / cqn_rcv |同じ CQ
 |[145] |log_rra_max(bit7:5)・atomic_mode(bit3:0) |受け付ける read / atomic の数(最大 16)/ 能力から決めた atomic_mode
-|[146] |rre・rwe・rae(bit7・6・5) |相手からの read・write・atomic を許す(RTR2RTS)
+|[146] |rre・rwe・rae(remote read / write / atomic enable の略。bit7・6・5) |相手からの read・write・atomic を許す(RTR2RTS)
 |[148] |min_rnr_nak |12
 |[149..151] |next_rcv_psn |自分が名乗った PSN(INIT2RTR)
 |[160..167] |dbr_addr |doorbell record のアドレス
-|[168..171] |q_key |GSI は 0x80010000
+|[168..171] |q_key(queue key の略。UD の受け側が受け付ける鍵)|GSI は 0x80010000
 |[198] |cs_req |0x11 = 32 バイトまでの read / atomic の応答を CQE に書かせる(scatter to CQE)
 |===
 
@@ -631,7 +633,7 @@ image::hw_qp.drawio.svg[QP の持ち方]
 |===
 |コマンド |RC |注意
 |RST2INIT_QP |pd・rlky・ポート番号 |*rre / rwe / rae を入れると ConnectX-4 の FW は BAD_PARAM で断る*。GSI は q_key も入れる
-|INIT2RTR_QP |経路 MTU・相手の QPN・next_rcv_psn・log_rra_max・アドレス(相手の GID・MAC・UDP の送信元ポート) |*log_rra_max はここで入れる*(RTR2RTS で書いても FW は保持しない)。optpar に rre・rae・rwe・pkey
+|INIT2RTR_QP |経路 MTU・相手の QPN・next_rcv_psn・log_rra_max・アドレス(相手の GID・MAC・UDP の送信元ポート) |*log_rra_max はここで入れる*(RTR2RTS で書いても FW は保持しない)。optpar(optional parameters の略。この遷移で書く欄の印)に rre・rae・rwe・pkey(partition key の略)
 |RTR2RTS_QP |ack_timeout・retry_count・rnr_retry・next_send_psn・log_sra_max・権限(rre / rwe / rae)・atomic_mode・pm_state |atomic_mode を付けて断られたら、付けずにもう一度出す(相手からの atomic は受けない)
 |===
 
@@ -655,7 +657,7 @@ bfmem の WQE は 256 バイト(4 WQEBB = BlueFlame の窓 1 面)まで。
 |データ |16 |[0..3] 長さ、[4..7] lkey、[8..15] 自分の側のアドレス(中継バッファ)
 |inline |4 + データ |[0..3] 0x80000000 OR 長さ、[4〜] データ(WQE に埋め込む。bfmem は 220 バイトまで)
 |atomic(8 バイト) |16 |[0..7] swap / add、[8..15] compare
-|atomic(4 バイト、拡張) |16 |CAS: swap・compare・swap_mask・compare_mask(各 4 バイト)。FAA: add・field_boundary(0)。制御の opmod = 0x08
+|atomic(4 バイト、拡張) |16 |CAS(compare-and-swap の略): swap・compare・swap_mask・compare_mask(各 4 バイト)。FAA(fetch-and-add の略): add・field_boundary(0)。制御の opmod = 0x08
 |UD の宛先(GSI) |48 |[0..3] q_key、[8..11] 0x80000000 OR 宛先の QPN(1)、[14..15] UDP の送信元ポート、[20..25] 相手の MAC、[27] hop_limit、[28..31] GRH あり・送り元の GID の番号、[32..47] 相手の GID
 |===
 
@@ -698,7 +700,7 @@ CQE は 64 バイト。
 ==== MKey と PD
 
 * PD は 1 つ(`ALLOC_PD`)。MKey・QP・PSV はこれに属する。
-* MKey は PA モード(物理アドレスをそのまま使う。変換の表を持たない)で 2 つ作る:
+* MKey は PA(physical address の略) モード(物理アドレスをそのまま使う。変換の表を持たない)で 2 つ作る:
 ** lkey: 自分のメモリ全部(length64、ローカルの読み書き)。WQE のデータのセグメントに書く。
 ** rkey: 公開メモリ(`g_bfm_mr_base` から `g_bfm_mr_size`。相手からの read / write / atomic とローカルの読み書きを許す)。
    鍵の下位 8bit(mkey_7_0)は起動のたびに時刻から決める。
@@ -714,12 +716,12 @@ CQE は 64 バイト。
 * num_vhca_ports が 0 でなければ `SET_ROCE_ADDRESS` にポート番号を入れる。
 * FW のページの要求量は装置で大きく違うので、上限は `g_bfm_fw_pages_max`(足りなければ立ち上げ(`mlx5_hca_init_step()`)が要る数を表示する)。
 * FW の起動待ちの上限は 120 秒(ConnectX-7 は長くかかることがある)。
-* T10-DIF のオフロード(能力の sho)は ConnectX-4 Lx に無い。ConnectX-5 以降での動きは確かめていない。
-* FW の像の切り出し(ITOC を読む)は FS3 の形(ConnectX-4 / 4 Lx)に合わせてある。ほかの形の像は印・CRC が合わず、書かずに断る。
+* T10-DIF のオフロード(能力の sho)は ConnectX-4 Lx に無い。ConnectX-4(Lx でないもの、FW 12)で確かめた。ConnectX-5 以降での動きは確かめていない。
+* FW の像の切り出し(ITOC を読む)は FS3(mstflint での、ConnectX-4 / 4 Lx の FW の像の形の呼び名) の形(ConnectX-4 / 4 Lx)に合わせてある。ほかの形の像は印・CRC が合わず、書かずに断る。
 
 == `include/bfm_port.h`
 
-移植層の宣言と、バリア・バイト順の道具。CPU は x86-64(Intel)だけを対象にし、x86-64 以外でコンパイルすると `#error` で止める。前提はリトルエンディアン、DMA がキャッシュと一貫していること(キャッシュの flush / invalidate は要らない)、TSO(書き込みどうしの順序が保たれる)、64bit の MMIO 書き込みが 1 回で出ること。プラットフォームごとに `port/<名前>/` で実装する関数(`bfm_port_*`。`port/linux_vfio/` = x86-64 Linux + VFIO、`port/vxworks/` = x86-64 VxWorks)を宣言し(ConnectX はポートごとに別の PCIe の function なので、設定空間と BAR0 を扱う関数はポートの番号 `port`(0〜`BFM_MAX_PORT`-1)を取る。`bfm_port_init()` は `g_bfm_port_conn[]` が 0 でないポートの装置を使えるようにする)、x86-64 のバリアのマクロ(`bfm_dma_wmb()` はコンパイラ障壁、`bfm_wc_flush()` は `sfence`、`bfm_mb()` は `mfence`、`bfm_rmb()` はコンパイラ障壁)と、バイト順の入れ替えのマクロ(`bfm_cpu_to_be32()` / `bfm_cpu_to_be64()` / `bfm_be32_to_cpu()` / `bfm_be64_to_cpu()`。`__builtin_bswap32()` / `__builtin_bswap64()`)、バイト列の読み書き・MMIO・DMA のアドレスの `static inline` の関数をここで定義する。ConnectX の構造(コマンド・WQE・CQE)はすべてビッグエンディアン。DMA に使うアドレス(NIC に渡すアドレス)は CPU のポインタの値そのもの(VxWorks は論理 = 物理、Linux はポート層が仮想アドレス = IOVA になるよう張る)。
+移植層の宣言と、バリア・バイト順の道具。CPU は x86-64(Intel・AMD の 64 ビットの CPU の系統。AMD64 とも呼ぶ)の Intel だけを対象にし、x86-64 以外でコンパイルすると `#error` で止める。前提はリトルエンディアン、DMA がキャッシュと一貫していること(キャッシュの flush / invalidate は要らない)、TSO(Total Store Order の略。書き込みどうしの順序が保たれる)、64bit の MMIO 書き込みが 1 回で出ること。プラットフォームごとに `port/<名前>/` で実装する関数(`bfm_port_*`。`port/linux_vfio/` = x86-64 Linux + VFIO、`port/vxworks/` = x86-64 VxWorks)を宣言し(ConnectX はポートごとに別の PCIe の function なので、設定空間と BAR0 を扱う関数はポートの番号 `port`(0〜`BFM_MAX_PORT`-1)を取る。`bfm_port_init()` は `g_bfm_port_conn[]` が 0 でないポートの装置を使えるようにする)、x86-64 のバリアのマクロ(`bfm_dma_wmb()` はコンパイラ障壁、`bfm_wc_flush()` は `sfence`、`bfm_mb()` は `mfence`、`bfm_rmb()` はコンパイラ障壁)と、バイト順の入れ替えのマクロ(`bfm_cpu_to_be32()` / `bfm_cpu_to_be64()` / `bfm_be32_to_cpu()` / `bfm_be64_to_cpu()`。`__builtin_bswap32()` / `__builtin_bswap64()`)、バイト列の読み書き・MMIO・DMA のアドレスの `static inline` の関数をここで定義する。ConnectX の構造(コマンド・WQE・CQE)はすべてビッグエンディアン。DMA に使うアドレス(NIC に渡すアドレス)は CPU のポインタの値そのもの(VxWorks は論理 = 物理、Linux はポート層が仮想アドレス = IOVA になるよう張る)。
 
 [[include_bfm_port-bfm_rd16be]]
 === `bfm_rd16be()`
@@ -1387,7 +1389,7 @@ image::call_src_bfm_core-bfm_dev_step.drawio.svg[bfm_dev_step() の関係図]
 |===
 |関数名 |`bfm_run`(`src/bfm_core.c` 247 行目)
 |宣言 |`int bfm_run(void)`
-|目的 a|bfmem の代表 API。アプリケーションはこれを周期的に呼び続けるだけで、装置の立ち上げから接続の確立・メモリの公開までが進み、全部の接続が使えるようになると成功を返す。どのコアから同時に呼んでもよく、使えるようになった後も、相手からの切断の知らせや FW の要求を処理するため、ときどき呼び続ける。
+|目的 a|bfmem の代表 API。アプリケーションはこれを周期的に呼び続けるだけで、装置の立ち上げから接続の確立・メモリの公開までが進み、全部の接続が使えるようになると成功を返す。どのコアから同時に呼んでもよく、使えるようになった後も、相手からの切断の知らせや FW(firmware の略。ConnectX の中で動く制御のプログラム) の要求を処理するため、ときどき呼び続ける。
 |処理内容 a|代表 API。呼ぶたびに待たずに少しずつ進め、接続の表の全体の様子を返す。全体の状態 `s_run`(acquire で読む)の switch で、状態ごとに分けて処理する。
 
 * `R_IDLE`(最初の 1 回): `g_bfm_ctl_lock` を取れたコアだけが(取ってからもう一度 `R_IDLE` を確かめて)`run_start()` で準備し、できたら `R_RUN` にする。準備の失敗ならその理由を、それ以外(準備できた・ほかのコアが準備している)は `BFM_INPROGRESS` を返す。接続の表を進めるのは次の呼び出しから。
@@ -1457,7 +1459,7 @@ image::call_src_bfm_core-stop_all_step.drawio.svg[stop_all_step() の関係図]
 |===
 |関数名 |`bfm_fw_reset`(`src/bfm_core.c` 344 行目)
 |宣言 |`int bfm_fw_reset(unsigned port)`
-|目的 a|電源を入れ直さずに、`bfm_fw_update()` で書いて切り替えた新しい FW を有効にするため、ConnectX のカードをリセットする関数(Linux の devlink の fw_activate にあたる)。アプリケーションが、ほかのコアが bfmem を使っていないときに 1 つのコアから、`BFM_INPROGRESS` 以外が返るまで呼び続ける。済むと bfmem は止まっていて、次の `bfm_run()` で新しい FW で立ち上げ直す。
+|目的 a|電源を入れ直さずに、`bfm_fw_update()` で書いて切り替えた新しい FW を有効にするため、ConnectX のカードをリセットする関数(Linux の devlink(ネットワークの装置を管理する Linux の仕組みとコマンド)の fw_activate にあたる)。アプリケーションが、ほかのコアが bfmem を使っていないときに 1 つのコアから、`BFM_INPROGRESS` 以外が返るまで呼び続ける。済むと bfmem は止まっていて、次の `bfm_run()` で新しい FW で立ち上げ直す。
 |処理内容 a|状態機械(`s_xr.step`)。`X_IDLE`: 動いていて(`R_RUN`)ポートが立ち上がっていることと、上流のポートでリセットできること(`bfm_pci_reset_check()`)を確かめ、`X_ARM` へ。`X_ARM`: `g_bfm_ctl_lock` を取れたら `bfm_fw_mfrl_step()` で MFRL に level 3 を書く(失敗なら何も止めずに `X_IDLE` へ戻って失敗を返す)。済んだら `s_run` を `R_STOP` にして `X_STOP` へ。`X_STOP`: `stop_all_step()` で全部のポートを止め、済んだら `bfm_pci_reset_begin()` で設定空間を覚えてリンクを落とし、`X_LINK` へ。`X_LINK`: `bfm_pci_reset_step()` を進め、済んだら(失敗でも)ポート層を閉じ(`bfm_port_fini()`)、`R_IDLE` に戻して結果を返す。
 |引数 a|
 [cols="2,1,4"]
@@ -1502,7 +1504,7 @@ image::call_src_bfm_core-bfm_fw_reset.drawio.svg[bfm_fw_reset() の関係図]
 |===
 |関数名 |`bfm_shutdown`(`src/bfm_core.c` 388 行目)
 |宣言 |`int bfm_shutdown(void)`
-|目的 a|アプリケーションが bfmem をやめるときに、全部の接続を畳み、NIC を止めるための関数。成功が返るまで呼び続ける。立ち上げの途中でも呼べ、止めた後に `bfm_run()` を呼ぶと最初から立ち上げ直す。ほかのコアが bfmem を使っていないときに 1 つのコアから呼ぶ。
+|目的 a|アプリケーションが bfmem をやめるときに、全部の接続を畳み、NIC(Network Interface Card の略。ネットワークにつなぐ装置。ここでは ConnectX) を止めるための関数。成功が返るまで呼び続ける。立ち上げの途中でも呼べ、止めた後に `bfm_run()` を呼ぶと最初から立ち上げ直す。ほかのコアが bfmem を使っていないときに 1 つのコアから呼ぶ。
 |処理内容 a|ライブラリを止める(待つところでは `BFM_INPROGRESS` を返す)。カードのリセット(`bfm_fw_reset()`)の途中なら、まずその続きを進める(リセットも全部を止めるところまで進む)。止まっていなければ、全体の状態を `R_STOP` にして `bfm_run()` が表を進めないようにし、`stop_all_step()` で全部のポートを止める(全部の接続を畳み、出したままのコマンドを捨て、FW を止め、Bus Master を落とし、BAR0 を外す)。全部のポートが止まったら、ポート層を閉じ(`bfm_port_fini()`)、`R_IDLE` に戻す。
 |引数 |なし
 |戻り値 a|`BFM_OK`: 止めた(止まっていたときも)。`BFM_INPROGRESS`: 途中(もう一度呼ぶと先へ進む)。
@@ -1786,7 +1788,7 @@ image::call_src_bfm_pci-pci_setup_bar0.drawio.svg[pci_setup_bar0() の関係図]
 !===
 |戻り値 a|0: 対応する装置。-1: 対応していない装置(ベンダ ID が違う、デバイス ID が表に無い)、または PCI Express の capability が無い。
 |前提条件 a|移植層が初期化されていること(`bfm_port_init()`)。
-|注意事項 a|* 装置の ID が表に無いとき(VF など)は `d->name` が `NULL` のまま -1 を返す。
+|注意事項 a|* 装置の ID が表に無いとき(VF(Virtual Function の略。PCIe の装置を仮想マシンへ分けて渡すための function) など)は `d->name` が `NULL` のまま -1 を返す。
 * 失敗したときは理由を表示する。
 |使用関数 a|* `bfm_port_pci_read32()`(<<port_linux_vfio_port_linux-bfm_port_pci_read32,Linux 版>>・<<port_vxworks_port_vxworks-bfm_port_pci_read32,VxWorks 版>>)
 * `bfm_port_log()`(<<port_linux_vfio_port_linux-bfm_port_log,Linux 版>>・<<port_vxworks_port_vxworks-bfm_port_log,VxWorks 版>>)
@@ -1996,7 +1998,7 @@ image::call_src_bfm_pci-bfm_pci_reset_check.drawio.svg[bfm_pci_reset_check() の
 |関数名 |`bfm_pci_reset_begin`(`src/bfm_pci.c` 366 行目)
 |宣言 |`void bfm_pci_reset_begin(bfm_dev_t *d, int method)`
 |目的 a|カードのリセットで消える設定空間を覚えてから、上流のポートで PCIe のリンクを落とし、FW にカード全体をリセットさせるための関数。全部のポートを止めた後に `bfm_fw_reset()` が 1 回呼ぶ。
-|処理内容 a|使っている全部のポートについて、装置そのものの設定空間から Command・cache line と latency・BAR(0x10〜0x24 の 6 つ)・Device Control(FLR のビットを除く)・Link Control(Link Disable・Retrain を除く)・Device Control 2 を `s_rst.dev[]` に覚える。`method` が Secondary Bus Reset なら上流のポートの Bridge Control の SBR を、そうでなければ Link Control の Link Disable を立て、時刻を覚えて `L_HOLD` にする。
+|処理内容 a|使っている全部のポートについて、装置そのものの設定空間から Command・cache line と latency・BAR(0x10〜0x24 の 6 つ)・Device Control(FLR のビットを除く)・Link Control(Link Disable・Retrain を除く)・Device Control 2 を `s_rst.dev[]` に覚える。`method` が Secondary Bus Reset なら上流のポートの Bridge Control の SBR(Secondary Bus Reset の略) を、そうでなければ Link Control の Link Disable を立て、時刻を覚えて `L_HOLD` にする。
 |引数 a|
 [cols="2,1,4"]
 !===
@@ -2039,7 +2041,7 @@ image::call_src_bfm_pci-bfm_pci_reset_begin.drawio.svg[bfm_pci_reset_begin() の
 !===
 |戻り値 a|なし
 |前提条件 a|`s_rst.dev[q].pcie` が 0 でない(覚えてある)こと。設定空間が読めるようになっていること。
-|注意事項 a|* cache line・latency は下位 16bit だけを書く(BIST を動かさない)。
+|注意事項 a|* cache line・latency は下位 16bit だけを書く(BIST(Built-In Self Test の略) を動かさない)。
 * Device Control・Link Control・Command の上位 16bit(状態。1 を書くと消えるビットがある)は 0 を書いて触らない。
 |使用関数 a|* `bfm_port_pci_hw_write32()`(<<port_linux_vfio_port_linux-bfm_port_pci_hw_write32,Linux 版>>・<<port_vxworks_port_vxworks-bfm_port_pci_hw_write32,VxWorks 版>>)
 |===
@@ -2058,7 +2060,7 @@ image::call_src_bfm_pci-rst_restore.drawio.svg[rst_restore() の関係図]
 |関数名 |`bfm_pci_reset_step`(`src/bfm_pci.c` 410 行目)
 |宣言 |`int bfm_pci_reset_step(bfm_dev_t *d)`
 |目的 a|カードのリセットの後半(リンクを戻し、カードが立ち上がるのを待ち、消えた設定を戻す)を、回って待たずに少しずつ進める状態機械。`bfm_fw_reset()` が `BFM_INPROGRESS` でなくなるまで呼び続ける。
-|処理内容 a|`L_HOLD`: 落としてから 500ms(Secondary Bus Reset なら 2ms)たったら、上流のポートの Link Disable / SBR を戻す。`L_LINK`: 上流のポートが Link Active を報告できるなら、Link Status の DLLLA が立つまで待ち(2 秒で時間切れ)、報告できなければ 1 秒待つ。`L_SETTLE`: 100ms 待つ。`L_READY`: 覚えた全部のポートのベンダ ID が読めるまで待ち(2 秒で時間切れ)、`rst_restore()` で設定空間を戻し、かかった時間を表示する。
+|処理内容 a|`L_HOLD`: 落としてから 500ms(Secondary Bus Reset なら 2ms)たったら、上流のポートの Link Disable / SBR を戻す。`L_LINK`: 上流のポートが Link Active を報告できるなら、Link Status の DLLLA(Data Link Layer Link Active の略) が立つまで待ち(2 秒で時間切れ)、報告できなければ 1 秒待つ。`L_SETTLE`: 100ms 待つ。`L_READY`: 覚えた全部のポートのベンダ ID が読めるまで待ち(2 秒で時間切れ)、`rst_restore()` で設定空間を戻し、かかった時間を表示する。
 |引数 a|
 [cols="2,1,4"]
 !===
@@ -3121,7 +3123,7 @@ image::call_src_mlx5_hca-mlx5_create_psv2.drawio.svg[mlx5_create_psv2() の関�
 |関数名 |`mlx5_create_sig_mkey`(`src/mlx5_hca.c` 251 行目)
 |宣言 |`int mlx5_create_sig_mkey(bfm_dev_t *d, bfm_cmd_t *j, uint8_t key8, uint32_t *mkey)`
 |目的 a|T10-DIF をハードウェアで扱う(`BFM_DIF_HW`)ときに、保護情報を付け外しする転送に使う署名つきの MKey を作るための関数。T10-DIF の準備(`bfm_dif.c`)が、接続ごとの署名の資源を作るときに `mlx5_create_psv2()` の後に呼ぶ。
-|処理内容 a|署名つきの MKey を作るコマンドを待たずに進める(Linux の `mlx5_alloc_integrity_descs()` の MKey と同じ形)。中身は使うたびに UMR で入れるので、空き(free)・umr_en・KLM の形で、BSF 4 octword と変換 4 octword の枠を持たせる。ローカルの読み書きだけを許す。
+|処理内容 a|署名つきの MKey を作るコマンドを待たずに進める(Linux の `mlx5_alloc_integrity_descs()` の MKey と同じ形)。中身は使うたびに UMR で入れるので、空き(free)・umr_en・KLM(key・length・memory address の組の表。MKey に、ばらばらの範囲をつないで見せる) の形で、BSF(MKey に付ける、T10-DIF のブロックの形を書いた表。mlx5 の用語) 4 octword と変換 4 octword の枠を持たせる。ローカルの読み書きだけを許す。
 |引数 a|
 [cols="2,1,4"]
 !===
@@ -3319,7 +3321,7 @@ image::call_src_mlx5_hca-set_roce_address.drawio.svg[set_roce_address() の関�
 |===
 |関数名 |`mlx5_gid_from_ipv4`(`src/mlx5_hca.c` 349 行目)
 |宣言 |`void mlx5_gid_from_ipv4(uint32_t ip, uint8_t gid[16])`
-|目的 a|IPv4 アドレスから、RoCE v2 で使う GID(IPv6 の形のアドレス)を作るための関数。HCA の立ち上げで自分の GID を作るときと、接続で相手の GID を作るときに使う。
+|目的 a|IPv4 アドレスから、RoCE v2 で使う GID(IPv6(Internet Protocol version 6 の略) の形のアドレス)を作るための関数。HCA の立ち上げで自分の GID を作るときと、接続で相手の GID を作るときに使う。
 |処理内容 a|IPv4 アドレスから、IPv4 を写した IPv6 の形(`::ffff:a.b.c.d`)の GID を作る。
 |引数 a|
 [cols="2,1,4"]
@@ -3848,17 +3850,17 @@ image::call_src_mlx5_qp-mlx5_qp_destroy.drawio.svg[mlx5_qp_destroy() の関係�
 
 `K_PORT` では、そのポートの立ち上げ(PCIe・HCA・GSI。`bfm_dev_step()`)を進める。
 
-RC QP を繋ぐには、相手の QP 番号と開始 PSN、公開メモリのアドレスと rkey を交換する必要がある。IP のスタックを持たないので、交換は RoCE v2 の UD で、相手の QP1(番号が決まっている唯一の QP)へ送る。相手は常に bfmem なので、IB CM ではなく次の 3 種類のメッセージ(`MSG_SIZE` = 64 バイト)だけを使う。
+RC QP を繋ぐには、相手の QP 番号と開始 PSN、公開メモリのアドレスと rkey を交換する必要がある。IP のスタックを持たないので、交換は RoCE v2 の UD で、相手の QP1(番号が決まっている唯一の QP)へ送る。相手は常に bfmem なので、IB CM(Communication Manager の略。IB の接続の確立の手順) ではなく次の 3 種類のメッセージ(`MSG_SIZE` = 64 バイト)だけを使う。
 
 * 掛け側: REQ を送り、REP が来るまで `g_bfm_req_retry_ms` ごとに送り直す(相手が立ち上がるまで続ける。時間切れにしない)。
 * 受け側: REQ を受け、QP を RTS にしてから REP を送る。
 * 切断: BYE を送る(返事は待たない。相手は受けて閉じた扱い(`K_DOWN`)にする)。
 
-ポートごとに、IPv4 の小さいほうのノードが掛け側、大きいほうが受け側になる(両方のノードで同じものを動かせる)。接続(ポート `p`、番号 `i`)は待ち受けの番号 `g_bfm_cm_port + i` で対になる。受け側は REP を送る前に RTS にするので、掛け側は REP を受けて RTS にすればすぐ使える(RTU は要らない)。REP が落ちたときは掛け側が REQ を送り直し、受け側は確立済みの接続への REQ に REP を送り直す。どちらの側も RTR2RTS で相手からの write / read / atomic を許し(メモリの公開)、相手の公開メモリへ転送できる(双方向)。
+ポートごとに、IPv4 の小さいほうのノードが掛け側、大きいほうが受け側になる(両方のノードで同じものを動かせる)。接続(ポート `p`、番号 `i`)は待ち受けの番号 `g_bfm_cm_port + i` で対になる。受け側は REP を送る前に RTS にするので、掛け側は REP を受けて RTS にすればすぐ使える(RTU(Ready To Use の略。IB CM の、確立の最後のメッセージ) は要らない)。REP が落ちたときは掛け側が REQ を送り直し、受け側は確立済みの接続への REQ に REP を送り直す。どちらの側も RTR2RTS で相手からの write / read / atomic を許し(メモリの公開)、相手の公開メモリへ転送できる(双方向)。
 
 メッセージの中身(数はビッグエンディアン): [0..3] `'BFM2'`、[4] 種類、[5] 経路 MTU、[6..7] 待ち受けの番号、[8..11] 送り手の接続の id、[12..15] 受け手の接続の id(REQ では 0)、[16..19] QPN、[20..23] 開始 PSN、[24] 受け付ける read / atomic の数、[26..31] 送り手の MAC、[32..35] 送り手の IPv4、[36..39] 公開メモリの rkey、[40..47] 公開メモリの先頭、[48..55] 公開メモリの大きさ、[56..59] 宛先の IPv4。
 
-ARP を使わない。掛け側が相手の MAC を知らなければ(`g_bfm_peer_mac[]` が全部 0)、REQ を同報(宛先の MAC が ff:ff:ff:ff:ff:ff)で送り、REP に入った相手の MAC を使う。同報は宛先でない bfmem にも届くので、受け手は [56..59] が自分の IPv4 でないものを捨てる。
+ARP(Address Resolution Protocol の略。IP のアドレスから MAC を引く手順) を使わない。掛け側が相手の MAC を知らなければ(`g_bfm_peer_mac[]` が全部 0)、REQ を同報(宛先の MAC が ff:ff:ff:ff:ff:ff)で送り、REP に入った相手の MAC を使う。同報は宛先でない bfmem にも届くので、受け手は [56..59] が自分の IPv4 でないものを捨てる。
 
 受け取ったメッセージは `gsi_pump()` が `handle_msg()` でその場で処理する(REP はその接続の枠へ写し、BYE は接続を閉じた扱いにし、REQ は受け側の接続のためにポートの接続の数まで取っておく。`req_put()` / `req_take()`)。GSI と接続管理の状態はポートごとの `s_cm[BFM_MAX_PORT]`(`struct cm_port`)に持つ。ポートの GSI と接続の枠の用意(`bfm_cm_init_step()`。状態は `G_*`)と畳み(`bfm_cm_fini_step()`。状態は `F_*`)も待たずに進め、`bfm_cm_reset()` で最初に戻す。GSI・FW のコマンド・EQ は `g_bfm_ctl_lock` の中で触る。
 
@@ -3867,10 +3869,10 @@ ARP を使わない。掛け側が相手の MAC を知らなければ(`g_bfm_pee
 [cols="1,5",options="autowidth"]
 .cm_rand32()
 |===
-|関数名 |`cm_rand32`(`src/bfm_cm.c` 111 行目)
+|関数名 |`cm_rand32`(`src/bfm_cm.c` 114 行目)
 |宣言 |`static uint32_t cm_rand32(void)`
 |目的 a|OS の乱数を使わずに、接続の id(相手とのメッセージで接続を見分ける番号)を選ぶための下請け関数。`conn_begin()` が確立を始めるたびに呼び、試みごとに新しい id を得る。
-|処理内容 a|32 ビットの擬似乱数を返す。静的変数 `x` に `bfm_port_time_ns()` と定数を足した値を XOR で混ぜ、xorshift(13・7・17)をかけて、`x >> 16` の下位 32 ビットの最下位ビットを立てて返す。
+|処理内容 a|32 ビットの擬似乱数を返す。静的変数 `x` に `bfm_port_time_ns()` と定数を足した値を XOR(排他的論理和) で混ぜ、xorshift(13・7・17)をかけて、`x >> 16` の下位 32 ビットの最下位ビットを立てて返す。
 |引数 |なし
 |戻り値 a|32 ビットの擬似乱数(0 にはならない。最下位ビットは常に 1)。
 |前提条件 a|`g_bfm_ctl_lock` を持っていること(静的変数を書き換える)。
@@ -3890,7 +3892,7 @@ image::call_src_bfm_cm-cm_rand32.drawio.svg[cm_rand32() の関係図]
 [cols="1,5",options="autowidth"]
 .ms_since()
 |===
-|関数名 |`ms_since`(`src/bfm_cm.c` 121 行目)
+|関数名 |`ms_since`(`src/bfm_cm.c` 124 行目)
 |宣言 |`static uint64_t ms_since(uint64_t t0)`
 |目的 a|接続の管理で、時間で判断するところが、どれだけ時間がたったかを知るための下請け関数。REQ を送り直す間隔、古くなった REQ を捨てる判断、BYE や GSI の送信が出ていくのを待つ上限に使う。
 |処理内容 a|時刻 `t0` から今までの経過時間をミリ秒で返す。
@@ -3917,7 +3919,7 @@ image::call_src_bfm_cm-ms_since.drawio.svg[ms_since() の関係図]
 [cols="1,5",options="autowidth"]
 .mac_is_zero()
 |===
-|関数名 |`mac_is_zero`(`src/bfm_cm.c` 127 行目)
+|関数名 |`mac_is_zero`(`src/bfm_cm.c` 130 行目)
 |宣言 |`static int mac_is_zero(const uint8_t mac[6])`
 |目的 a|相手の MAC アドレスが設定で与えられているかを判断するための下請け関数。`conn_begin()` が使い、与えられていなければ REQ を同報で送るようにする(相手の MAC は REP で知る)。
 |処理内容 a|MAC アドレス `mac` が全部 0(相手の MAC を知らない)かを返す。
@@ -3944,7 +3946,7 @@ image::call_src_bfm_cm-mac_is_zero.drawio.svg[mac_is_zero() の関係図]
 [cols="1,5",options="autowidth"]
 .steplog_add()
 |===
-|関数名 |`steplog_add`(`src/bfm_cm.c` 139 行目)
+|関数名 |`steplog_add`(`src/bfm_cm.c` 142 行目)
 |宣言 |`static void steplog_add(struct bfm_conn *c, uint8_t from, uint8_t to)`
 |目的 a|接続の状態機械が手順を移るたびに、その移り方を後から調べられるように記録しておくための下請け関数。`set_step()` が呼び、記録は `bfm_conn_steplog()` が表示する。
 |処理内容 a|接続 `c` の状態遷移の記録(`c->slog[]`。`BFM_STEPLOG_N` 件の輪)に `from` → `to` を、今の時刻と、移したコア(`bfm_port_cpu_id()` の下位 16bit)と一緒に足す。記録が 1 件以上あれば、直前の 1 件に、そこにとどまった時間(今 − その時刻)を書く。
@@ -3960,7 +3962,7 @@ image::call_src_bfm_cm-mac_is_zero.drawio.svg[mac_is_zero() の関係図]
 |前提条件 a|`set_step()` から呼ぶ(その行を進めていること)。
 |注意事項 a|* 書く場所は `c->slog_cnt % BFM_STEPLOG_N`。埋まったら古いものから上書きする。
 * 足した 1 件の `stay` は 0(次に移ったときに書く)。
-* コアは Linux では CPU の番号、VxWorks では APIC ID(`bfm_port_cpu_id()`)。1 件は 24 バイトのまま(`_Static_assert` で確かめる)。
+* コアは Linux では CPU の番号、VxWorks では APIC(Advanced Programmable Interrupt Controller の略。CPU の割り込みの制御器。番号でコアを見分けられる) ID(`bfm_port_cpu_id()`)。1 件は 24 バイトのまま(`_Static_assert` で確かめる)。
 |使用関数 a|* `bfm_port_time_ns()`(<<port_linux_vfio_port_linux-bfm_port_time_ns,Linux 版>>・<<port_vxworks_port_vxworks-bfm_port_time_ns,VxWorks 版>>)
 * `bfm_port_cpu_id()`(<<port_linux_vfio_port_linux-bfm_port_cpu_id,Linux 版>>・<<port_vxworks_port_vxworks-bfm_port_cpu_id,VxWorks 版>>)
 |===
@@ -3976,7 +3978,7 @@ image::call_src_bfm_cm-steplog_add.drawio.svg[steplog_add() の関係図]
 [cols="1,5",options="autowidth"]
 .set_step()
 |===
-|関数名 |`set_step`(`src/bfm_cm.c` 157 行目)
+|関数名 |`set_step`(`src/bfm_cm.c` 160 行目)
 |宣言 |`static void set_step(struct bfm_conn *c, uint8_t step)`
 |目的 a|接続の状態機械の手順を移すときに必ず通す下請け関数。ほかのコアが鍵を取らずに接続の状態を読んでも(`bfm_conn()`・`bfm_conn_state()`)、移る前に書いた内容がそろって見えるようにし、あわせて移り方を記録に残す。
 |処理内容 a|接続 `c` の手順 `c->step` を `step` にする(release で書く)。手順が変わるときは、状態遷移の記録に足す(`steplog_add()`)。
@@ -4006,7 +4008,7 @@ image::call_src_bfm_cm-set_step.drawio.svg[set_step() の関係図]
 [cols="1,5",options="autowidth"]
 .own_rr()
 |===
-|関数名 |`own_rr`(`src/bfm_cm.c` 167 行目)
+|関数名 |`own_rr`(`src/bfm_cm.c` 170 行目)
 |宣言 |`static uint8_t own_rr(const bfm_dev_t *d)`
 |目的 a|相手に知らせる「自分が同時に受け付けられる read / atomic の数」を決めるための下請け関数。`build_msg()` が REQ / REP に入れるのに使う。
 |処理内容 a|自分が受け付ける同時の read / atomic の数を返す。ポート `d` の HCA の `log_max_ra_res_qp` を 4 で頭打ちにして、2 のその乗を返す。
@@ -4033,7 +4035,7 @@ image::call_src_bfm_cm-own_rr.drawio.svg[own_rr() の関係図]
 [cols="1,5",options="autowidth"]
 .build_msg()
 |===
-|関数名 |`build_msg`(`src/bfm_cm.c` 174 行目)
+|関数名 |`build_msg`(`src/bfm_cm.c` 177 行目)
 |宣言 |`static void build_msg(uint8_t *m, uint8_t type, const struct bfm_conn *c)`
 |目的 a|相手のノードへ送る接続管理のメッセージ(確立を頼む REQ・それに答える REP・切断を知らせる BYE)を作るための下請け関数。REQ / REP には、相手が自分の QP と繋ぎ、自分の公開メモリへ転送するのに要る情報を入れる。作ったメッセージは `gsi_send()` で送る。
 |処理内容 a|接続 `c` の自分の情報を詰めたメッセージを `m` に作る。`MSG_SIZE` バイトを 0 で埋め、`'BFM2'`・種類 `type`・経路 MTU(`c->path_mtu`)・待ち受けの番号(`c->port`)・自分の接続の id(`c->local_id`)・相手の接続の id(`c->peer_id`)・宛先の IPv4(`c->peer_ip`)を書く。BYE ならここまで。REQ / REP なら続けて QPN・開始 PSN・`own_rr()`・ポートの MAC・ポートの IPv4・公開メモリの rkey・先頭(`g_bfm_mr_base`)・大きさ(`g_bfm_mr_size`)を書く。
@@ -4067,7 +4069,7 @@ image::call_src_bfm_cm-build_msg.drawio.svg[build_msg() の関係図]
 [cols="1,5",options="autowidth"]
 .take_peer()
 |===
-|関数名 |`take_peer`(`src/bfm_cm.c` 197 行目)
+|関数名 |`take_peer`(`src/bfm_cm.c` 200 行目)
 |宣言 |`static void take_peer(struct bfm_conn *c, const uint8_t *m)`
 |目的 a|相手から受けた REQ / REP から、相手の QP と繋ぎ、相手の公開メモリへ転送するのに要る情報を、接続に取り込むための下請け関数。受け側は REQ を取り出したとき(`bfm_cm_conn_step()`)、掛け側は REP を受けたとき(`handle_msg()`)に使う。
 |処理内容 a|REQ / REP のメッセージ `m` から相手の情報を接続の枠 `c` へ写す。相手の接続の id・QPN(下位 24 ビット)・開始 PSN(下位 24 ビット)・同時の read / atomic の数・MAC・IPv4 を読み、IPv4 から GID を作り、公開メモリの rkey・先頭・大きさを読む。
@@ -4098,7 +4100,7 @@ image::call_src_bfm_cm-take_peer.drawio.svg[take_peer() の関係図]
 [cols="1,5",options="autowidth"]
 .gsi_post_recv()
 |===
-|関数名 |`gsi_post_recv`(`src/bfm_cm.c` 215 行目)
+|関数名 |`gsi_post_recv`(`src/bfm_cm.c` 218 行目)
 |宣言 |`static void gsi_post_recv(bfm_dev_t *d)`
 |目的 a|相手からの接続管理のメッセージを受け取れるように、GSI に受信の置き場を 1 つ渡しておくための下請け関数。GSI を用意したとき(`bfm_cm_init_step()`)にまとめて出し、受け取るたびに `gsi_pump()` が出し直して、受信の置き場が尽きないようにする。
 |処理内容 a|ポート `d` の GSI の受信キューに受信の WQE を 1 つ出す。`rq_pc` の位置の WQE(16 バイト)に、受信枠の大きさ `BFM_GSI_RX_SLOT`・`d->lkey`・受信枠 `rx_ring + idx * BFM_GSI_RX_SLOT` の DMA アドレスを書き、`rq_pc` を進めてドアベルレコード(`dbr[0]`)を書き換える。
@@ -4129,10 +4131,10 @@ image::call_src_bfm_cm-gsi_post_recv.drawio.svg[gsi_post_recv() の関係図]
 [cols="1,5",options="autowidth"]
 .gsi_send()
 |===
-|関数名 |`gsi_send`(`src/bfm_cm.c` 234 行目)
+|関数名 |`gsi_send`(`src/bfm_cm.c` 238 行目)
 |宣言 |`static int gsi_send(const uint8_t *msg, const struct bfm_conn *c)`
 |目的 a|接続管理のメッセージ(REQ・REP・BYE)を相手のノードへ送るための下請け関数。IP のスタックを持たないので、RoCE v2 の UD で相手の決まった QP(QP1)へ送る。接続の状態機械(`bfm_cm_conn_step()`)と、REP の送り直し(`handle_msg()`)が使う。
-|処理内容 a|メッセージ(`MSG_SIZE` バイト)を、接続 `c` のポートの GSI から相手の QP1 へ UD の SEND で送る。送信中の数が `BFM_GSI_TXBUFS` に達していれば `gsi_pump()` を 1 回呼び、それでも空かなければ待たずに `BFM_INPROGRESS` を返す。メッセージを送信の置き場 `tx_buf`(順に使い回す)へ写し、ctrl(16)・datagram(48。Q_Key・宛先 QPN 1・UDP の送り元ポート・相手の MAC・hop limit 64・GRH・相手の GID)・data(16)の 2 WQEBB の WQE を作り、ドアベルレコードを書き換えて、WQE の先頭 8 バイトを GSI の UAR のドアベルへ書く。
+|処理内容 a|メッセージ(`MSG_SIZE` バイト)を、接続 `c` のポートの GSI から相手の QP1 へ UD の SEND で送る。送信中の数が `BFM_GSI_TXBUFS` に達していれば `gsi_pump()` を 1 回呼び、それでも空かなければ待たずに `BFM_INPROGRESS` を返す。メッセージを送信の置き場 `tx_buf`(`GSI_WIRE_BYTES` = 256 バイトずつ。順に使い回す)へ写して後ろを 0 で詰め、ctrl(16)・datagram(48。Q_Key・宛先 QPN 1・UDP の送り元ポート・相手の MAC・hop limit 64・GRH・相手の GID)・data(16)の 2 WQEBB の WQE を作り、ドアベルレコードを書き換えて、WQE の先頭 8 バイトを GSI の UAR のドアベルへ書く。
 |引数 a|
 [cols="2,1,4"]
 !===
@@ -4143,6 +4145,7 @@ image::call_src_bfm_cm-gsi_post_recv.drawio.svg[gsi_post_recv() の関係図]
 |戻り値 a|`BFM_OK`: 送信を出した(完了は待たない)。`BFM_INPROGRESS`: 送信の置き場が空いていない(出していない。呼び出し側が後で送り直す)。`BFM_E_CQE`: 置き場を空けるための `gsi_pump()` が GSI のエラー完了を見た。
 |前提条件 a|`bfm_cm_init_step()` でそのポートの GSI を用意してあること。`c->peer_mac`・`c->peer_gid` が決まっていること。`g_bfm_ctl_lock` を持っていること。
 |注意事項 a|* 完了を待たずに戻る。完了は後の `gsi_pump()` が数える。
+* 送る長さは `MSG_SIZE` ではなく `GSI_WIRE_BYTES`(256 バイト = MAD(Management Datagram の略。IB の管理用のメッセージで、大きさは常に 256 バイト)の大きさ)。ConnectX-4(FW 12)は、QP1 に来た包みの中身が 256 バイトでないと、何も数えずに捨てる(ConnectX-4 Lx の FW 14 は捨てない)。MAD の見出しは要らない。
 * 送信の置き場は `BFM_GSI_TXBUFS` 個を順に使い回すので、送信中の数がその数より少ない間だけ次を出す。
 * 置き場を空けるための `gsi_pump()` で受けたメッセージは `handle_msg()` で処理される(`handle_msg()` から `gsi_send()` が呼ばれることもある)。
 |使用関数 a|* <<src_bfm_cm-gsi_pump,`gsi_pump()`>>
@@ -4170,7 +4173,7 @@ image::call_src_bfm_cm-gsi_send.drawio.svg[gsi_send() の関係図]
 [cols="1,5",options="autowidth"]
 .req_put()
 |===
-|関数名 |`req_put`(`src/bfm_cm.c` 284 行目)
+|関数名 |`req_put`(`src/bfm_cm.c` 288 行目)
 |宣言 |`static void req_put(struct cm_port *m, const uint8_t *msg)`
 |目的 a|相手から来た REQ を、それを受ける接続が取りに来るまで取っておくための下請け関数。REQ は受け側の接続が待ち始める前にも届くので、`handle_msg()` がここに置き、受け側の接続が `req_take()` で取り出す。
 |処理内容 a|受けた REQ を受け側の接続のために取っておく。同じ掛け側(接続の id と IPv4 が同じ)の REQ が既にあれば置き換え(送り直し)、無ければ空きに、空きが無ければ最も古いものに入れ、受けた時刻を記録する。
@@ -4200,7 +4203,7 @@ image::call_src_bfm_cm-req_put.drawio.svg[req_put() の関係図]
 [cols="1,5",options="autowidth"]
 .req_take()
 |===
-|関数名 |`req_take`(`src/bfm_cm.c` 311 行目)
+|関数名 |`req_take`(`src/bfm_cm.c` 315 行目)
 |宣言 |`static int req_take(bfm_dev_t *d, uint16_t port, uint8_t *msg)`
 |目的 a|REQ を待っている受け側の接続が、自分宛ての REQ を受け取るための下請け関数。`bfm_cm_conn_step()` が REQ を待つ手順で呼び、取れたら確立を進める。
 |処理内容 a|ポート `d` に取っておいた REQ のうち、待ち受けの番号が `port` で、送り手の IPv4 がそのポートの相手(`g_bfm_peer_ip[d->port]`)のもので最も古いものを取り出して `msg` に写す。受けてから `REQ_STALE_MS`(2 秒)以上たったもの(掛け側があきらめた)は捨てる。
@@ -4232,7 +4235,7 @@ image::call_src_bfm_cm-req_take.drawio.svg[req_take() の関係図]
 [cols="1,5",options="autowidth"]
 .handle_msg()
 |===
-|関数名 |`handle_msg`(`src/bfm_cm.c` 332 行目)
+|関数名 |`handle_msg`(`src/bfm_cm.c` 336 行目)
 |宣言 |`static void handle_msg(bfm_dev_t *d, const uint8_t *msg)`
 |目的 a|相手から受け取った接続管理のメッセージを、宛ての接続に反映するための下請け関数。`gsi_pump()` が受け取るたびに呼ぶ。REQ は受け側の接続のために取っておき(REP が落ちたときの送り直しには REP を送り直す)、REP は掛け側の接続へ届け、BYE はその接続を相手が切った扱いにする。
 |処理内容 a|ポート `d` で受け取ったメッセージ 1 つを処理する。宛先の IPv4(msg[56..59])がポートの IPv4 でなければ捨てる(同報の REQ は同じ L2 の別の bfmem にも届く)。REQ なら、そのポートの使っている枠(`BFM_CS_FREE` でない)で相手の接続の id と IPv4 が同じものがあれば(もう受けた掛け側からの送り直し)、その枠が確立済み(`BFM_CS_UP` かつ手順が `K_UP`)なら REP が落ちたので REP を送り直し、用意の途中なら捨てる。そのような枠が無ければ `req_put()` で取っておく。REQ 以外は、受け手の接続の id が `local_id` と同じ最初の枠について、REP で枠の手順が `K_WAIT_REP` かつまだ REP を受けていなければ相手の情報を写して `got_rep = 1` にし、BYE で相手の接続の id が同じかつ枠が `BFM_CS_UP` か `BFM_CS_ERROR` なら `BFM_CS_CLOSED` にする。
@@ -4268,7 +4271,7 @@ image::call_src_bfm_cm-handle_msg.drawio.svg[handle_msg() の関係図]
 [cols="1,5",options="autowidth"]
 .gsi_pump()
 |===
-|関数名 |`gsi_pump`(`src/bfm_cm.c` 373 行目)
+|関数名 |`gsi_pump`(`src/bfm_cm.c` 377 行目)
 |宣言 |`static int gsi_pump(bfm_dev_t *d)`
 |目的 a|ポートの GSI で送り終えたもの・受け取ったものを片付け、受け取ったメッセージを処理するための下請け関数。メッセージを待つ確立の手順(`bfm_cm_conn_step()`)、確立の後の `bfm_cm_poll()`、送信の置き場が空かないときの `gsi_send()`、停止のときの `bfm_cm_fini_step()` が呼ぶ。
 |処理内容 a|ポート `d` の GSI の CQ を読み切る。送信の完了(`MLX5_CQE_REQ`)は送信中の数 `tx_outstanding` を減らすだけ。受信の完了(`MLX5_CQE_RESP_SEND`)は、受信枠の GRH(`MLX5_GRH_BYTES`)の後ろからメッセージを写して受信を出し直し、長さが足りて magic が `MSG_MAGIC` なら `handle_msg()` で処理して数える。それ以外の完了はエラーとして表示して -1 を返す。
@@ -4304,7 +4307,7 @@ image::call_src_bfm_cm-gsi_pump.drawio.svg[gsi_pump() の関係図]
 [cols="1,5",options="autowidth"]
 .conn_begin()
 |===
-|関数名 |`conn_begin`(`src/bfm_cm.c` 416 行目)
+|関数名 |`conn_begin`(`src/bfm_cm.c` 420 行目)
 |宣言 |`static void conn_begin(struct bfm_conn *c)`
 |目的 a|接続の確立を最初から始めるための下請け関数。`bfm_cm_conn_step()` が、ポートの立ち上げが済んだときと、張り直しで前の接続を畳み終えたときに呼ぶ。掛け側か受け側かと、相手の宛先などの確立に要る値を決める。
 |処理内容 a|接続 `c` を確立の手順の最初に置く(FW のコマンドはまだ出さない)。`BFM_CS_SETUP` にし、役割をポートの IPv4 の大小で決め(`d->initiator` なら掛け側 `ROLE_CONNECT`、そうでなければ受け側 `ROLE_ACCEPT`)、畳む印・張り直しの印・結果を戻し、待ち受けの番号(`g_bfm_cm_port + c->pidx`)・自分の接続の id(`cm_rand32()`)・相手の IPv4(`g_bfm_peer_ip[]`)・MAC(`g_bfm_peer_mac[]`。全部 0 なら同報)・GID・path_mtu・scatter to CQE の設定・始めた時刻を入れ、出しているコマンドの記録 `c->cmd` を 0 にする。手順は掛け側 `K_CQ`、受け側 `K_WAIT_REQ` にする。
@@ -4340,7 +4343,7 @@ image::call_src_bfm_cm-conn_begin.drawio.svg[conn_begin() の関係図]
 [cols="1,5",options="autowidth"]
 .conn_fail()
 |===
-|関数名 |`conn_fail`(`src/bfm_cm.c` 441 行目)
+|関数名 |`conn_fail`(`src/bfm_cm.c` 445 行目)
 |宣言 |`static void conn_fail(struct bfm_conn *c, int rc)`
 |目的 a|接続の確立の途中で失敗したときに、その理由を覚え、作りかけた QP などを畳んで失敗の状態にするよう頼むための下請け関数。`bfm_cm_conn_step()` が、FW のコマンドの失敗などで使う。
 |処理内容 a|接続 `c` の確立に失敗したことを記録する。結果 `c->result` に `rc` を入れ、畳む印 `c->abort` を立てる。畳む手順への切り替えは、次の `bfm_cm_conn_step()` の頭で行われる。
@@ -4368,7 +4371,7 @@ image::call_src_bfm_cm-conn_fail.drawio.svg[conn_fail() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_cm_conn_step()
 |===
-|関数名 |`bfm_cm_conn_step`(`src/bfm_cm.c` 457 行目)
+|関数名 |`bfm_cm_conn_step`(`src/bfm_cm.c` 461 行目)
 |宣言 |`int bfm_cm_conn_step(struct bfm_conn *c)`
 |目的 a|1 本の接続の一生(ポートの立ち上げを待つ・確立・使える・切断・張り直し・畳む)を受け持つ状態機械。`bfm_run()` が、鍵を取れた接続について呼び、呼ぶたびに 1 つだけ進める。ポートを止めるときは `bfm_cm_fini_step()` も、接続を畳むためにこれを呼ぶ。
 |処理内容 a|接続 `c` の状態機械を 1 つ進める(1 回の呼び出しで 1 つの手順)。
@@ -4441,7 +4444,7 @@ image::call_src_bfm_cm-bfm_cm_conn_step.drawio.svg[bfm_cm_conn_step() の関係�
 [cols="1,5",options="autowidth"]
 .bfm_cm_conn_state()
 |===
-|関数名 |`bfm_cm_conn_state`(`src/bfm_cm.c` 648 行目)
+|関数名 |`bfm_cm_conn_state`(`src/bfm_cm.c` 652 行目)
 |宣言 |`int bfm_cm_conn_state(const struct bfm_conn *c)`
 |目的 a|接続の状態機械の細かい手順を、アプリケーションに見せる大まかな状態(使わない・立ち上げ中・確立中・使える・切れた・失敗)に直すための関数。`bfm_conn_state()` と、全体の様子をまとめる `bfm_run()` が使う。
 |処理内容 a|接続 `c` の公開する状態(`BFM_ST_*`)を返す。手順 `c->step` を acquire で読み、`K_IDLE` は `BFM_ST_UNUSED`、`K_PORT` は `BFM_ST_INIT`、`K_UP` は `BFM_CS_UP` なら `BFM_ST_UP`(そうでなければ `BFM_ST_DOWN`)、`K_DOWN` は `BFM_ST_DOWN`、`K_FAILED` は `BFM_ST_FAILED`、それ以外(確立・畳みの途中)は `BFM_ST_CONNECT` にする。
@@ -4468,7 +4471,7 @@ image::call_src_bfm_cm-bfm_cm_conn_state.drawio.svg[bfm_cm_conn_state() の関�
 [cols="1,5",options="autowidth"]
 .bfm_cm_table_init()
 |===
-|関数名 |`bfm_cm_table_init`(`src/bfm_cm.c` 666 行目)
+|関数名 |`bfm_cm_table_init`(`src/bfm_cm.c` 670 行目)
 |宣言 |`void bfm_cm_table_init(void)`
 |目的 a|接続の表を作り、使う接続をポートの立ち上げを待つ状態に置くための関数。最初の `bfm_run()` の準備(`run_start()`)で 1 回呼び、これ以降 `bfm_run()` が各接続の状態機械を進められるようになる。
 |処理内容 a|接続の表 `g_bfm_conn` を 0 で埋め、ポートごとに装置の `conn` をそのポートの行の先頭(`p * BFM_MAX_PORT_CONN`)に向け、各行に表の番号 `index`・ポートの中の番号 `pidx`・装置 `dev` を入れる。使うポートの `nconn` 本の内側の行を使う行(`used = 1`、手順 `K_PORT`)に、それ以外を `K_IDLE` にする。状態遷移の記録の時刻の起点 `s_slog_t0` を今の時刻にし、使う行には最初の遷移 `K_IDLE` → `K_PORT` を記録する(`set_step()`)。
@@ -4493,7 +4496,7 @@ image::call_src_bfm_cm-bfm_cm_table_init.drawio.svg[bfm_cm_table_init() の関�
 [cols="1,5",options="autowidth"]
 .bfm_cm_reset()
 |===
-|関数名 |`bfm_cm_reset`(`src/bfm_cm.c` 696 行目)
+|関数名 |`bfm_cm_reset`(`src/bfm_cm.c` 700 行目)
 |宣言 |`void bfm_cm_reset(bfm_dev_t *d)`
 |目的 a|ポートの接続管理(GSI と取っておいた REQ など)を、最初から用意し直せるようにするための関数。`bfm_dev_step()` がポートの立ち上げを始めるときに呼び、前回の立ち上げの状態を残さないようにする。
 |処理内容 a|ポート `d` の接続管理の状態 `s_cm[d->port]`(GSI の QP の状態・送信の置き場の番号・取っておいた REQ・立ち上げと停止の状態)を 0 で埋める。
@@ -4520,7 +4523,7 @@ image::call_src_bfm_cm-bfm_cm_reset.drawio.svg[bfm_cm_reset() の関係図]
 [cols="1,5",options="autowidth"]
 .slot_alloc()
 |===
-|関数名 |`slot_alloc`(`src/bfm_cm.c` 703 行目)
+|関数名 |`slot_alloc`(`src/bfm_cm.c` 707 行目)
 |宣言 |`static int slot_alloc(bfm_dev_t *d, unsigned i)`
 |目的 a|1 本の接続が使うメモリ(QP と CQ の置き場、転送で使う中継バッファ)を、ポートの立ち上げのときに DMA 領域から前もって取っておくための下請け関数。`bfm_cm_init_step()` が接続ごとに呼ぶ。
 |処理内容 a|ポート `d` の接続 `i` の枠の QP の状態を 0 で埋めて `BFM_CS_FREE` にし、RC QP の WQ・ドアベルレコード・CQ・CQ のドアベルレコード・中継バッファ(`g_bfm_stage_size` を `BFM_PAGE` に切り上げた大きさ)・T10-DIF 用の中継バッファ(`BFM_DIF_SLOTS` 面。1 面 = `g_bfm_dif_buf_size / BFM_DIF_SLOTS` を `BFM_PAGE` に切り上げた大きさ)・多重度の枠の中継バッファ(`c->abuf`。枠の数 `c->aqd` x 1 枠 `c->abuf_slot`)を DMA 領域から切り出す。枠の数は `g_bfm_qdepth`(1〜`BFM_QD_MAX` の外なら `BFM_QD_MAX`)、1 枠の大きさは `g_bfm_async_buf_size` を 64 の倍数に切り上げた値(64 未満なら 64)。
@@ -4551,7 +4554,7 @@ image::call_src_bfm_cm-slot_alloc.drawio.svg[slot_alloc() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_cm_init_step()
 |===
-|関数名 |`bfm_cm_init_step`(`src/bfm_cm.c` 735 行目)
+|関数名 |`bfm_cm_init_step`(`src/bfm_cm.c` 739 行目)
 |宣言 |`int bfm_cm_init_step(bfm_dev_t *d)`
 |目的 a|ポートの立ち上げの最後の段階として、相手と接続管理のメッセージを交わす GSI と、各接続が使う資源を用意する状態機械。`bfm_dev_step()` が、済むまで繰り返し呼ぶ。済むと、そのポートの接続の確立を始められる。
 |処理内容 a|ポート `d` の GSI と接続の枠を、待つところまで用意する(`bfm_dev_step()` の `D_CM` から呼ばれる)。状態 `ci.step` に従い、GSI の WQ・ドアベルレコード・CQ・受信枠・送信の置き場を DMA 領域から切り出し(`G_START`)、UAR を取り(`G_UAR`)、CQ と GSI(QP1)を作って(`G_CQ`・`G_QP`)INIT・RTR・RTS へ進め(`G_INIT`・`G_RTR`・`G_RTS`)、受信を `BFM_GSI_PREPOST` 個出す。続けて接続の枠ごとに(`G_SLOT` を `d->nconn` 回)、メモリを切り出し(`slot_alloc()`)、UAR を取ってドアベルの窓を決め、BlueFlame を使うなら UAR を write-combining でも張る。全部そろってから `gsi_ready = 1` にする(`G_DONE`)。
@@ -4596,7 +4599,7 @@ image::call_src_bfm_cm-bfm_cm_init_step.drawio.svg[bfm_cm_init_step() の関係�
 [cols="1,5",options="autowidth"]
 .bfm_cm_fini_step()
 |===
-|関数名 |`bfm_cm_fini_step`(`src/bfm_cm.c` 822 行目)
+|関数名 |`bfm_cm_fini_step`(`src/bfm_cm.c` 826 行目)
 |宣言 |`int bfm_cm_fini_step(bfm_dev_t *d)`
 |目的 a|ポートを止めるときの最初の段階として、そのポートの全部の接続を畳み(相手へ切断を知らせ)、接続管理の資源を片付ける状態機械。ポートを止める手順(`dev_stop_step()`)が、済むまで繰り返し呼ぶ。済むと、FW を止められる。
 |処理内容 a|ポート `d` の接続を畳み、GSI の送信が出ていくのを待ち、WC の窓を返す(`bfm_core.c` の止める手順 `dev_stop_step()` の `S_CM` から呼ばれる。`bfm_shutdown()` と、ポートの立ち上げの失敗)。状態 `cf.step` に従って進める。`F_CONNS` では、そのポートの使っている接続(`BFM_CS_FREE` でない)ごとに、畳む印が立っていなければ立てて(張り直しの印は落とし、結果は `BFM_OK`)`bfm_cm_conn_step()` で畳む手順を 1 つ進める(UP なら BYE を送り、QP と CQ を消す)。全部の接続が畳み終わったら `F_DRAIN` へ移り、GSI の送信が出ていくのを最大 `TX_DRAIN_MS`(100 ミリ秒)待ってから、write-combining で張った UAR の窓を返し、`gsi_ready = 0` にする(`F_DONE`)。
@@ -4635,7 +4638,7 @@ image::call_src_bfm_cm-bfm_cm_fini_step.drawio.svg[bfm_cm_fini_step() の関係�
 [cols="1,5",options="autowidth"]
 .bfm_cm_poll()
 |===
-|関数名 |`bfm_cm_poll`(`src/bfm_cm.c` 858 行目)
+|関数名 |`bfm_cm_poll`(`src/bfm_cm.c` 862 行目)
 |宣言 |`int bfm_cm_poll(bfm_dev_t *d)`
 |目的 a|立ち上がったポートで、相手から来た接続管理のメッセージを処理するための関数。`bfm_run()` が呼び、確立の後に来るもの(相手の切断の知らせ・REP が落ちたときの REQ の送り直し)にも答えられるようにする。
 |処理内容 a|ポート `d` の GSI に来たものを処理する(`gsi_pump()` を 1 回呼ぶ)。相手からの BYE で接続を閉じた扱いにし、REP が落ちたときの REQ の送り直しに REP を送り直す(どちらも `handle_msg()` が行う)。
@@ -4663,7 +4666,7 @@ image::call_src_bfm_cm-bfm_cm_poll.drawio.svg[bfm_cm_poll() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_conn()
 |===
-|関数名 |`bfm_conn`(`src/bfm_cm.c` 869 行目)
+|関数名 |`bfm_conn`(`src/bfm_cm.c` 873 行目)
 |宣言 |`bfm_conn_t *bfm_conn(unsigned port, unsigned i)`
 |目的 a|アプリケーションが、`bfm_write()` などの転送の関数に渡す接続のハンドルを手に入れるための関数。接続はポートごとに番号で並んでおり、ポートの番号と接続の番号で選ぶ。使える接続のときだけハンドルを返すので、NULL でないことを確かめてから転送に使う(使えない理由を知るには `bfm_conn_state()` を使う)。
 |処理内容 a|ポート `port` の接続 `i` を返す。使う行で、手順が `K_UP`(acquire で読む)かつ `BFM_CS_UP` のときだけ返す。
@@ -4692,7 +4695,7 @@ image::call_src_bfm_cm-bfm_conn.drawio.svg[bfm_conn() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_conn_state()
 |===
-|関数名 |`bfm_conn_state`(`src/bfm_cm.c` 877 行目)
+|関数名 |`bfm_conn_state`(`src/bfm_cm.c` 881 行目)
 |宣言 |`int bfm_conn_state(unsigned port, unsigned i)`
 |目的 a|アプリケーションが、1 本の接続がいまどうなっているか(立ち上げ中・確立中・使える・切れた・失敗など)を知るための関数。`bfm_conn()` が NULL を返したときの理由を調べたり、切れた接続を見つけて `bfm_reconnect()` で張り直すかを決めたりするのに使う。どのコアから呼んでもよい。
 |処理内容 a|ポート `port` の接続 `i` の状態(`BFM_ST_*`)を返す(`bfm_cm_conn_state()`)。
@@ -4720,7 +4723,7 @@ image::call_src_bfm_cm-bfm_conn_state.drawio.svg[bfm_conn_state() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_reconnect()
 |===
-|関数名 |`bfm_reconnect`(`src/bfm_cm.c` 884 行目)
+|関数名 |`bfm_reconnect`(`src/bfm_cm.c` 888 行目)
 |宣言 |`int bfm_reconnect(unsigned port, unsigned i)`
 |目的 a|アプリケーションが、エラーになった・相手が切った接続(または使える接続)を張り直すための関数。bfmem は切れた接続を自分からは畳まないので、その接続で転送しているコアが無いことを確かめてから、これで張り直しを頼む。実際の張り直しはその後の `bfm_run()` が進め、相手のノードでも同じ接続についてこれを呼ぶ。
 |処理内容 a|ポート `port` の接続 `i` に、張り直すよう頼む。行の鍵 `c->lock` を(回って)取り、手順が `K_UP` か `K_DOWN` なら張り直しの印 `c->reconnect` を立てる。実際の張り直し(相手へ BYE を送って畳み、確立からやり直す)は、その後の `bfm_run()` が `bfm_cm_conn_step()` で進める。
@@ -4750,7 +4753,7 @@ image::call_src_bfm_cm-bfm_reconnect.drawio.svg[bfm_reconnect() の関係図]
 [cols="1,5",options="autowidth"]
 .step_name()
 |===
-|関数名 |`step_name`(`src/bfm_cm.c` 897 行目)
+|関数名 |`step_name`(`src/bfm_cm.c` 901 行目)
 |宣言 |`static const char *step_name(uint8_t s)`
 |目的 a|接続の状態機械の手順を、人が読める名前で表示するための下請け関数。`bfm_conn_steplog()` が状態遷移の記録を表示するのに使う。
 |処理内容 a|手順 `s`(`K_*`)の名前(`K_` を除いたもの。例: `WAIT_REP`)を返す。
@@ -4777,7 +4780,7 @@ image::call_src_bfm_cm-step_name.drawio.svg[step_name() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_conn_steplog()
 |===
-|関数名 |`bfm_conn_steplog`(`src/bfm_cm.c` 907 行目)
+|関数名 |`bfm_conn_steplog`(`src/bfm_cm.c` 911 行目)
 |宣言 |`int bfm_conn_steplog(unsigned port, unsigned i)`
 |目的 a|アプリケーションや試験が、1 本の接続がどの手順をどの順に通り、それぞれにどれだけ時間がかかり、どのコアが進めたかを調べるための関数。確立が進まない・張り直しが遅いといったときの切り分けに使う。どのコアから呼んでもよい。
 |処理内容 a|ポート `port` の接続 `i` の状態遷移の記録を表示する。行の鍵 `c->lock` と `g_bfm_ctl_lock` を(回って)取り、記録 `c->slog[]`・遷移の数・今の手順・今の時刻を手元に写して鍵を離し、見出し(今の手順・全部の遷移の数。上書きされていればその旨)と、最後の `BFM_STEPLOG_N` 回までを古い順に 1 行ずつ表示する。1 行は、通し番号・移った時刻(接続の表を作った時 `s_slog_t0` から、ms)・移したコア(Linux は CPU の番号、VxWorks は APIC ID)・移る前と後の手順の名前・移った先にとどまった時間(ms)。最後の行は今もとどまっているので、今までの時間を表示する。
@@ -5070,7 +5073,7 @@ image::call_src_bfm_ops-put64.drawio.svg[put64() の関係図]
 |===
 |関数名 |`build_ctrl`(`src/bfm_ops.c` 181 行目)
 |宣言 |`static void build_ctrl(struct bfm_conn *c, uint64_t *w, uint32_t opcode, uint32_t ds, int signaled)`
-|目的 a|write・read・atomic・NOP の WQE を組む関数が、どの WQE にも要る先頭の制御の部分(操作の種類・大きさ・完了の通知を求めるか)を書くための下請け関数。
+|目的 a|write・read・atomic・NOP(no operation の略。何もしない命令) の WQE を組む関数が、どの WQE にも要る先頭の制御の部分(操作の種類・大きさ・完了の通知を求めるか)を書くための下請け関数。
 |処理内容 a|WQE の制御セグメント(先頭 16 バイト)を組む。WQE の位置(今の `sq_pc` の下位 16 ビット)と opcode、QP の番号と DS の数、完了通知を求めるか(`MLX5_WQE_CTRL_CQ_UPDATE`)を書く。
 |引数 a|
 [cols="2,1,4"]
@@ -6040,7 +6043,7 @@ image::call_src_bfm_ops-bfm_faa32.drawio.svg[bfm_faa32() の関係図]
 |===
 |関数名 |`bfm_inline_max`(`src/bfm_ops.c` 539 行目)
 |宣言 |`uint32_t bfm_inline_max(void)`
-|目的 a|アプリケーションが、データを WQE に埋め込んで送れる write の最大の長さを知るための関数。`bfm_write_post()` で書ける長さの上限であり、`bfm_write()` などがこの長さまでは速い形で送る。
+|目的 a|アプリケーションが、データを WQE(Work Queue Element の略。NIC への 1 つの仕事の指示) に埋め込んで送れる write の最大の長さを知るための関数。`bfm_write_post()` で書ける長さの上限であり、`bfm_write()` などがこの長さまでは速い形で送る。
 |処理内容 a|WQE に埋め込める write の最大バイト数(`INLINE_MAX` = `BFM_WQE_MAX` - 32 - 4)を返す。
 |引数 |なし
 |戻り値 a|`INLINE_MAX`(`BFM_WQE_MAX` が 256 なら 220)。
@@ -6673,7 +6676,7 @@ image::call_src_bfm_async-bfm_wait.drawio.svg[bfm_wait() の関係図]
 |===
 |関数名 |`bfm_check`(`src/bfm_async.c` 294 行目)
 |宣言 |`int bfm_check(bfm_conn_t *c, uint32_t *inflight)`
-|目的 a|アプリケーションが、非同期の操作の進み具合(仕掛かり中の数)と、失敗や時間切れが起きていないかを確かめるための関数。tag を受け取らない write(ACK を確かめない write)の失敗は、これで知る。
+|目的 a|アプリケーションが、非同期の操作の進み具合(仕掛かり中の数)と、失敗や時間切れが起きていないかを確かめるための関数。tag を受け取らない write(ACK(acknowledgement の略。受け取ったことを知らせる相手からの応答) を確かめない write)の失敗は、これで知る。
 |処理内容 a|完了を刈り取り、仕掛かり中の数を `*inflight` に返す。非同期の操作で先にエラーを見ていればそれを、出してから時間切れを過ぎても ACK・応答の無い操作があれば(表示して接続をエラーにし)`BFM_E_TIMEOUT` を返す。
 |引数 a|
 [cols="2,1,4"]
@@ -6833,8 +6836,8 @@ T10-DIF(512 + 8 バイトのブロック)をつけた転送。入る側の形の
 
 起動(`bfm_dif_write_start()` / `bfm_dif_read_start()`)と完了確認(`bfm_dif_poll()` / `bfm_dif_wait()`)を分けてある。`bfm_dif_write()` / `bfm_dif_read()` は、起動して `bfm_dif_wait()` で待つもの。接続ごとに DIF 用の中継バッファ(`g_bfm_dif_buf_size`)を 2 面に分け、全体を 1 面に入るブロック数ずつの分に切って、分 i を面 i % 2 で運ぶ。2 つの分までを同時に出しておき、片方を NIC が運ぶ間に、もう片方を CPU が用意・検査する(`issue()` が出し、`finish()` が仕上げ、`progress()` がそれを回す)。転送が進むのは `bfm_dif_poll()` / `bfm_dif_wait()` の中だけ。1 つの接続で同時に動かせる DIF の転送は 1 本。
 
-* `BFM_DIF_SW`(オフロードなし): CPU が中継バッファの面で形を変える。CRC は、CPU が PCLMULQDQ を持てば(`g_bfm_dif_clmul` が 1 のとき)キャリーなし乗算で 16 バイトずつ畳み込み、持たなければ 8 バイトずつ表を引く。どの装置でも使える。
-* `BFM_DIF_HW`(オフロードあり): NIC の署名オフロード。Linux の `IB_WR_REG_MR_INTEGRITY` と同じ手順で、(前に使っていれば MKey を空きに戻す UMR)→ 署名つき MKey を張る UMR(KLM か 520 バイトおきの strided block と BSF)→ SET_PSV × 2 → 署名つき MKey を手元のバッファとした RDMA を出す。接続・面ごとの MKey と PSV は、ポートの立ち上げ(`bfm_dev_step()` の `D_DIF`)のときに `bfm_dif_init_step()` で作っておく(状態はポートごとの `s_di[]`。FW のコマンドの完了を待つところでは `BFM_INPROGRESS` を返す状態機械。`D_START` → `D_PSV` ⇄ `D_MKEY` → `D_DONE`)。検査の誤りは SIG_ERR の CQE で知り、CQE の MKey でどちらの面の誤りかを見分ける(`poll_one()` が面ごとに覚える)。署名の資源を用意できたかはポートごと(`s_hw[]`)に持ち、`BFM_DIF_HW` の転送はその接続のポートで用意できていれば使える。署名の資源の表と転送の状態は接続の表の番号(`c->index`)で引く。UMR・RDMA に使う lkey・PD・UMR の fence は、接続のポートの装置 `c->dev` のもの。**ConnectX-4 Lx には署名オフロード(`sho`)が無いので、実機では確かめていない**(ConnectX-7 を想定して Linux の作りに合わせた)。
+* `BFM_DIF_SW`(オフロードなし): CPU が中継バッファの面で形を変える。CRC は、CPU が PCLMULQDQ(carry-less multiplication quadword の略。CRC の計算に使える x86 の命令) を持てば(`g_bfm_dif_clmul` が 1 のとき)キャリーなし乗算で 16 バイトずつ畳み込み、持たなければ 8 バイトずつ表を引く。どの装置でも使える。
+* `BFM_DIF_HW`(オフロードあり): NIC の署名オフロード。Linux の `IB_WR_REG_MR_INTEGRITY` と同じ手順で、(前に使っていれば MKey を空きに戻す UMR)→ 署名つき MKey を張る UMR(KLM か 520 バイトおきの strided block と BSF)→ SET_PSV × 2 → 署名つき MKey を手元のバッファとした RDMA を出す。接続・面ごとの MKey と PSV は、ポートの立ち上げ(`bfm_dev_step()` の `D_DIF`)のときに `bfm_dif_init_step()` で作っておく(状態はポートごとの `s_di[]`。FW のコマンドの完了を待つところでは `BFM_INPROGRESS` を返す状態機械。`D_START` → `D_PSV` ⇄ `D_MKEY` → `D_DONE`)。検査の誤りは SIG_ERR の CQE で知り、CQE の MKey でどちらの面の誤りかを見分ける(`poll_one()` が面ごとに覚える)。署名の資源を用意できたかはポートごと(`s_hw[]`)に持ち、`BFM_DIF_HW` の転送はその接続のポートで用意できていれば使える。署名の資源の表と転送の状態は接続の表の番号(`c->index`)で引く。UMR・RDMA に使う lkey・PD・UMR の fence は、接続のポートの装置 `c->dev` のもの。ConnectX-4 Lx には署名オフロード(`sho`)が無い。ConnectX-4(MT27700、FW 12)で確かめた(ConnectX-7 を想定して Linux の作りに合わせた)。
 
 [[src_bfm_dif-crc_table_init]]
 === `crc_table_init()`
@@ -6892,8 +6895,8 @@ image::call_src_bfm_dif-xpow_mod.drawio.svg[xpow_mod() の関係図]
 |===
 |関数名 |`cpu_has_clmul`(`src/bfm_dif.c` 80 行目)
 |宣言 |`static int cpu_has_clmul(void)`
-|目的 a|CRC16 を PCLMULQDQ 命令で速く求められるかを決めるために、CPU がその命令(と組で使う SSSE3)を持つかを調べる関数。`crc_ready()` が一度だけ呼び、持たない CPU では表の方法を使う。
-|処理内容 a|CPU が PCLMULQDQ(CPUID 1 の ecx[1])と SSSE3(ecx[9])の両方を持つかを、コンパイラの `<cpuid.h>` の `__get_cpuid()` で確かめる。
+|目的 a|CRC16 を PCLMULQDQ 命令で速く求められるかを決めるために、CPU がその命令(と組で使う SSSE3(Supplemental Streaming SIMD Extensions 3 の略。x86 の命令の拡張))を持つかを調べる関数。`crc_ready()` が一度だけ呼び、持たない CPU では表の方法を使う。
+|処理内容 a|CPU が PCLMULQDQ(CPUID(CPU identification の略。CPU の種類と機能を調べる x86 の命令) 1 の ecx[1])と SSSE3(ecx[9])の両方を持つかを、コンパイラの `<cpuid.h>` の `__get_cpuid()` で確かめる。
 |引数 |なし
 |戻り値 a|1: 両方ある。0: どちらかが無いか、CPUID 1 が読めない。
 |前提条件 a|特になし。
@@ -7052,7 +7055,7 @@ image::call_src_bfm_dif-crc16_clmul.drawio.svg[crc16_clmul() の関係図]
 |戻り値 a|CRC16 の値(どちらの方法でも同じ)。
 |前提条件 a|特になし。
 |注意事項 a|* 表と定数は `crc_ready()` で一度だけ作る(複数のコアから同時に呼ばれてもよい)。
-* DIF では 1 ブロックのデータ 512 バイトに使う。512 バイトあたり、OptiPlex(i3-8100)で 183ns → 42ns、Precision(Xeon W-2245)で 146ns → 32ns(`bfmem_test crc`)。
+* DIF では 1 ブロックのデータ 512 バイトに使う。512 バイトあたり、OptiPlex(試験に使った Dell のデスクトップ機。i3-8100)で 183ns → 42ns、Precision(試験に使った Dell のワークステーション。Xeon W-2245)で 146ns → 32ns(`bfmem_test crc`)。
 |使用関数 a|* <<src_bfm_dif-crc_ready,`crc_ready()`>>
 * <<src_bfm_dif-crc16_clmul,`crc16_clmul()`>>
 * <<src_bfm_dif-crc16_tab_upd,`crc16_tab_upd()`>>
@@ -7242,7 +7245,7 @@ image::call_src_bfm_dif-set_err.drawio.svg[set_err() の関係図]
 |関数名 |`sw_block`(`src/bfm_dif.c` 240 行目)
 |宣言 |`static int sw_block(const struct plan *p, const uint8_t *in, uint8_t *out, uint32_t i, bfm_dif_err_t *e)`
 |目的 a|CPU で形を変える方法(`BFM_DIF_SW`)で、1 ブロックごとに PI を検査し、送り先の形(PI の付け外し・tag の置き換え)に変えるための関数。write では送る前に `issue()` が、read では受けた後に `finish()` が使う。
-|処理内容 a|SW: 1 ブロックを入る側の形 `in` から出る側の形 `out` に変える。入る側に PI があれば、`check` の指定どおりに guard(CRC)・ref tag(`in_ref + i`)・app tag の順に検査する。出る側の PI は NIC の署名オフロードと同じ決め方で作る: guard は入る側にあれば写し、無ければ計算する。app tag・ref tag は、入る側に PI があり値が同じなら入る側のバイトを写し、違えば新しい値(ref tag は `out_ref + i`)を書く。
+|処理内容 a|SW(software の略): 1 ブロックを入る側の形 `in` から出る側の形 `out` に変える。入る側に PI があれば、`check` の指定どおりに guard(CRC)・ref tag(`in_ref + i`)・app tag の順に検査する。出る側の PI は NIC の署名オフロードと同じ決め方で作る: guard は入る側にあれば写し、無ければ計算する。app tag・ref tag は、入る側に PI があり値が同じなら入る側のバイトを写し、違えば新しい値(ref tag は `out_ref + i`)を書く。
 |引数 a|
 [cols="2,1,4"]
 !===
@@ -7314,7 +7317,7 @@ image::call_src_bfm_dif-bsf_inl.drawio.svg[bsf_inl() の関係図]
 
 * [0..15] 制御(UMR、fence = `c->dev->umr_fence`、imm = MKey)
 * [16..63] UMR の制御: flags = inline | 空きを確かめる、変換 4 octword、BSF 4 octword、mkey_mask(Linux の `sig_mkey_mask()`)
-* [64..127] MKey: KLM・LR / LW / UMR_EN、REMOTE_INVAL・sigerr の印・BSF あり・PD、長さ = メモリ側のバイト数
+* [64..127] MKey: KLM・LR(local read の略) / LW(local write の略) / UMR_EN、REMOTE_INVAL・sigerr の印・BSF あり・PD、長さ = メモリ側のバイト数
 * [128..191] 変換: メモリ側に PI が無ければ KLM 1 個、あれば 520 バイトおきの strided block(データ 512 と PI 8 の 2 項目)
 * [192..255] BSF: basic(検査するバイト、同じ形なら写すバイト、ブロックの大きさ 512、データのバイト数、PSV)・ext(0)・ワイヤ側とメモリ側の inline
 |引数 a|
@@ -7333,7 +7336,7 @@ image::call_src_bfm_dif-bsf_inl.drawio.svg[bsf_inl() の関係図]
 |戻り値 a|なし
 |前提条件 a|特になし。
 |注意事項 a|* 写すバイト(copy_byte_mask)は Linux の `mlx5_set_bsf()` と同じく、両側に PI があるとき、guard は常に、app tag・ref tag は両側の値が同じときだけ。
-* ConnectX-4 Lx に署名オフロードが無いため、実機では確かめていない。
+* ConnectX-4(MT27700、FW 12)で確かめた(2026-11-27)。ConnectX-4 Lx には署名オフロードが無い。
 |使用関数 a|* `memset()`(外部)
 * <<src_bfm_ops-bfm_ops_ctrl,`bfm_ops_ctrl()`>>
 * <<include_bfm_port-bfm_wr16be,`bfm_wr16be()`>>
@@ -7421,7 +7424,7 @@ image::call_src_bfm_dif-build_psv.drawio.svg[build_psv() の関係図]
 |関数名 |`hw_post`(`src/bfm_dif.c` 420 行目)
 |宣言 |`static int hw_post(struct bfm_conn *c, uint32_t si, const struct plan *p, int is_read, uint64_t off, uint32_t k, uint32_t first, uint64_t va)`
 |目的 a|署名オフロード(`BFM_DIF_HW`)で、転送の 1 つの分を NIC に運ばせるための関数。`issue()` が使う。待たずに戻るので、NIC が運ぶ間に CPU はもう一方の面を扱える。
-|処理内容 a|HW: 中継バッファの面 `si` の `k` ブロック(メモリ側の形、先頭 `va`)と、相手の公開メモリ + `off`(ワイヤ側の形)の間で、署名オフロードを通して運ぶ WQE を出す(待たない)。(前に張っていれば MKey を空きに戻す UMR)→ 張る UMR → SET_PSV(メモリ側・ワイヤ側)→ RDMA(手元 = 署名つき MKey のアドレス 0、fence = INITIATOR_SMALL、完了通知あり)。
+|処理内容 a|HW(hardware の略): 中継バッファの面 `si` の `k` ブロック(メモリ側の形、先頭 `va`)と、相手の公開メモリ + `off`(ワイヤ側の形)の間で、署名オフロードを通して運ぶ WQE を出す(待たない)。(前に張っていれば MKey を空きに戻す UMR)→ 張る UMR → SET_PSV(メモリ側・ワイヤ側)→ RDMA(手元 = 署名つき MKey のアドレス 0、fence = INITIATOR_SMALL、完了通知あり)。
 |引数 a|
 [cols="2,1,4"]
 !===
@@ -7437,10 +7440,10 @@ image::call_src_bfm_dif-build_psv.drawio.svg[build_psv() の関係図]
 !===
 |戻り値 a|`BFM_OK`: 出した。そのほか `bfm_ops_post()` の戻り値。
 |前提条件 a|`bfm_dif_hw_supported()` が 1。write なら面にメモリ側の形のデータを置いてあること。その面の前の分が済んでいること。
-|注意事項 a|* 手元の長さは Linux の `rdma_rw_ctx_signature_init()` と同じく、データ + (両側に PI があれば PI)。
+|注意事項 a|* 手元の長さはワイヤ側のバイト数(ワイヤに PI があれば k × 520、無ければ k × 512)。HW はこの長さから包みの数を決めるので、Linux の `rdma_rw_ctx_signature_init()` と同じ「データ + (両側に PI があれば PI)」にすると、メモリ側に PI が無くワイヤ側にある write(INSERT)で、各面の最後の包み(PI で増えた分)が出ない(ConnectX-4 で確認)。
 * 面ごとに MKey と PSV を持つので、2 つの面の分を同時に出しておける。
 * 検査の誤りは、RDMA の完了の前に SIG_ERR の CQE で来る(`finish()` が見る)。
-* ConnectX-4 Lx に署名オフロードが無いため、実機では確かめていない。
+* ConnectX-4(MT27700、FW 12)で確かめた(2026-11-27)。ConnectX-4 Lx には署名オフロードが無い。
 |使用関数 a|* <<src_bfm_dif-build_linv,`build_linv()`>>
 * <<src_bfm_ops-bfm_ops_post,`bfm_ops_post()`>>
 * <<src_bfm_dif-build_umr,`build_umr()`>>
@@ -7459,7 +7462,7 @@ image::call_src_bfm_dif-hw_post.drawio.svg[hw_post() の関係図]
 [cols="1,5",options="autowidth"]
 .sw_post()
 |===
-|関数名 |`sw_post`(`src/bfm_dif.c` 450 行目)
+|関数名 |`sw_post`(`src/bfm_dif.c` 452 行目)
 |宣言 |`static int sw_post(struct bfm_conn *c, int is_read, uint64_t off, uint64_t va, uint32_t len)`
 |目的 a|CPU で形を変える方法(`BFM_DIF_SW`)で、中継バッファの面と相手のメモリの間で 1 つの分を普通の RDMA で運ばせるための関数(形を変えるのは前後で CPU が行う)。`issue()` が使い、待たずに戻る。
 |処理内容 a|SW: 中継バッファの面(先頭 `va`)と相手の公開メモリ + `off` の間で `len` バイトを運ぶ RDMA を出す(待たない。完了通知あり)。
@@ -7491,7 +7494,7 @@ image::call_src_bfm_dif-sw_post.drawio.svg[sw_post() の関係図]
 [cols="1,5",options="autowidth"]
 .slot_buf()
 |===
-|関数名 |`slot_buf`(`src/bfm_dif.c` 491 行目)
+|関数名 |`slot_buf`(`src/bfm_dif.c` 493 行目)
 |宣言 |`static inline uint8_t *slot_buf(const struct bfm_conn *c, uint32_t si)`
 |目的 a|接続の DIF 用の中継バッファのうち、指定した面(2 つに分けたうちの 1 つ)の先頭を得るための関数。`issue()` と `finish()` が使う。
 |処理内容 a|接続 `c` の DIF 用の中継バッファの面 `si` の先頭(CPU のポインタ)を返す。
@@ -7519,7 +7522,7 @@ image::call_src_bfm_dif-slot_buf.drawio.svg[slot_buf() の関係図]
 [cols="1,5",options="autowidth"]
 .issue()
 |===
-|関数名 |`issue`(`src/bfm_dif.c` 497 行目)
+|関数名 |`issue`(`src/bfm_dif.c` 499 行目)
 |宣言 |`static int issue(struct bfm_conn *c, struct job *j)`
 |目的 a|DIF の転送を中継バッファの面の大きさずつの分に切って運ぶとき、次の分を用意して NIC に出すための関数。`progress()` が、空いている面があるときに使う。
 |処理内容 a|転送の次の分を用意して出す。面 = 出した分の数 % 2。分の大きさは残りと 1 面のブロック数の小さいほう。write は `src` から面へ用意する(SW は `sw_block()` で検査・PI の付け外し、HW は写すだけ)。そのあと HW は `hw_post()`、SW は `sw_post()` で RDMA を出し、その分の最後の WQE の次の位置(`end_pc`)を覚える。
@@ -7552,7 +7555,7 @@ image::call_src_bfm_dif-issue.drawio.svg[issue() の関係図]
 [cols="1,5",options="autowidth"]
 .finish()
 |===
-|関数名 |`finish`(`src/bfm_dif.c` 530 行目)
+|関数名 |`finish`(`src/bfm_dif.c` 532 行目)
 |宣言 |`static int finish(struct bfm_conn *c, struct job *j)`
 |目的 a|NIC が運び終えた分を仕上げるための関数。read では受けたブロックをアプリケーションのバッファへ(CPU の方法では検査して形を変えながら)写し、署名オフロードでは NIC が見つけた誤りを誤りの情報にする。`progress()` が、済んだ分を出した順に使う。
 |処理内容 a|済んだ分(仕上げた分の数 % 2 の面)を仕上げる。HW は、その面に SIG_ERR が来ていれば、MKey の `sigerr_count` を進め、誤りの位置(520 で割ったブロック)と種類を `j->err` に入れる。read は面から `dst` へ(SW は `sw_block()` で検査・PI の付け外し、HW は誤りの前のブロックまで写す)。前に失敗していれば、署名の誤りの後始末だけをする。
@@ -7565,7 +7568,7 @@ image::call_src_bfm_dif-issue.drawio.svg[issue() の関係図]
 !===
 |戻り値 a|`BFM_OK`。`BFM_E_DIF`: この分で検査の誤り(`j->err` に中身。前に失敗していなければ)。
 |前提条件 a|その分の RDMA が済んでいること(`sq_done` が `end_pc` に届いた)。
-|注意事項 a|* 誤りの位置(署名つき MKey の中のバイト)は 520 で割ってブロックにする(Linux の iSER と同じ)。分のブロック数を超えれば最後のブロックにする。
+|注意事項 a|* 誤りの位置(署名つき MKey の中のバイト)は 520 で割ってブロックにする(Linux の iSER(iSCSI Extensions for RDMA の略。iSCSI は SCSI を IP の上で使う規格) と同じ)。分のブロック数を超えれば最後のブロックにする。
 * 誤りの種類は guard → ref tag → app tag の順に syndrome を見る。
 * 面の誤りの記録(`c->sig[si]`)は見た後に消す。
 |使用関数 a|* <<src_bfm_dif-slot_buf,`slot_buf()`>>
@@ -7586,7 +7589,7 @@ image::call_src_bfm_dif-finish.drawio.svg[finish() の関係図]
 [cols="1,5",options="autowidth"]
 .progress()
 |===
-|関数名 |`progress`(`src/bfm_dif.c` 575 行目)
+|関数名 |`progress`(`src/bfm_dif.c` 577 行目)
 |宣言 |`static void progress(struct bfm_conn *c, struct job *j)`
 |目的 a|DIF の転送を、待たずに進められるところまで進めるための関数。`start()` と `bfm_dif_poll()` が呼び、転送が進むのはこの中だけ。
 |処理内容 a|転送を進める(待たない)。来ている CQE を `bfm_ops_reap()` で全部拾い、RDMA が済んだ分を出した順に `finish()` で仕上げ、失敗が無ければ空いた面で次の分を `issue()` で出す。出した分が全部済み、全部出し終わったか失敗していれば、転送を終わり(`JOB_DONE`)にする。
@@ -7617,7 +7620,7 @@ image::call_src_bfm_dif-progress.drawio.svg[progress() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_dif_init_reset()
 |===
-|関数名 |`bfm_dif_init_reset`(`src/bfm_dif.c` 610 行目)
+|関数名 |`bfm_dif_init_reset`(`src/bfm_dif.c` 612 行目)
 |宣言 |`void bfm_dif_init_reset(bfm_dev_t *d)`
 |目的 a|ポートの立ち上げを始めるときに、そのポートの T10-DIF の準備を最初から進められるようにするための関数。`bfm_dev_step()` が、立ち上げの最初に呼ぶ。
 |処理内容 a|ポート `d` の T10-DIF の準備の状態(`s_di[d->port]`。状態・作っている接続の枠と面・MKey の鍵の起点・出しているコマンド)を 0 で埋め、最初(`D_START`)に戻す。
@@ -7644,7 +7647,7 @@ image::call_src_bfm_dif-bfm_dif_init_reset.drawio.svg[bfm_dif_init_reset() の�
 [cols="1,5",options="autowidth"]
 .bfm_dif_init_step()
 |===
-|関数名 |`bfm_dif_init_step`(`src/bfm_dif.c` 621 行目)
+|関数名 |`bfm_dif_init_step`(`src/bfm_dif.c` 623 行目)
 |宣言 |`int bfm_dif_init_step(bfm_dev_t *d)`
 |目的 a|ポートの立ち上げの途中で、そのポートの接続が T10-DIF の転送を使えるように準備するための関数。`bfm_dev_step()` が、済むまで呼び続ける。装置に署名オフロードがあって資源を作れれば、そのポートで `BFM_DIF_HW` が使えるようになる(無ければ `BFM_DIF_SW` だけ)。
 |処理内容 a|ポート `d` の T10-DIF の準備を、待つところまで進める(状態は `s_di[d->port].step`)。そのポートの接続(`d->conn[0〜d->nconn-1]`)の転送の状態と署名の資源の表を空にし、CRC の表を作る(`crc_ready()`)。装置に署名オフロード(`d->sho`)があれば、そのポートの接続の枠(`d->nconn` 個)・面ごとに PSV 2 個(`mlx5_create_psv2()`)と署名つき MKey 1 個(`mlx5_create_sig_mkey()`)を作り、全部作れたらそのポートで `BFM_DIF_HW` を使えるようにする(`s_hw[d->port] = 1`)。
@@ -7686,7 +7689,7 @@ image::call_src_bfm_dif-bfm_dif_init_step.drawio.svg[bfm_dif_init_step() の関�
 [cols="1,5",options="autowidth"]
 .bfm_dif_attach()
 |===
-|関数名 |`bfm_dif_attach`(`src/bfm_dif.c` 687 行目)
+|関数名 |`bfm_dif_attach`(`src/bfm_dif.c` 689 行目)
 |宣言 |`void bfm_dif_attach(struct bfm_conn *c)`
 |目的 a|接続ができたときに、その接続で DIF の転送を始められるようにするための関数。`bfm_ops_attach()` が呼ぶ。前の転送の残りを消し、署名オフロードの誤りの完了がどちらの面のものかを見分けられるようにする。
 |処理内容 a|接続ができたときに、その接続の DIF の転送の状態と面ごとの署名の誤りの記録を空にし、面ごとの署名つき MKey を `c->sig_mkey[]` に入れる(`poll_one()` が SIG_ERR の CQE の MKey で面を見分けるため)。
@@ -7713,9 +7716,9 @@ image::call_src_bfm_dif-bfm_dif_attach.drawio.svg[bfm_dif_attach() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_dif_hw_supported()
 |===
-|関数名 |`bfm_dif_hw_supported`(`src/bfm_dif.c` 695 行目)
+|関数名 |`bfm_dif_hw_supported`(`src/bfm_dif.c` 697 行目)
 |宣言 |`int bfm_dif_hw_supported(void)`
-|目的 a|アプリケーションが、NIC の署名オフロード(`BFM_DIF_HW`)を指定できるかを確かめるための関数。使えないときは CPU で形を変える `BFM_DIF_SW` を使う。ポートの立ち上げが済む前は、使えないと答える。
+|目的 a|アプリケーションが、NIC の署名オフロード(`BFM_DIF_HW`)を指定できるかを確かめるための関数。使えないときは CPU(Central Processing Unit の略。プロセッサ) で形を変える `BFM_DIF_SW` を使う。ポートの立ち上げが済む前は、使えないと答える。
 |処理内容 a|`BFM_DIF_HW` を使えるかを返す。使う(`g_bfm_dev[p].used` が 0 でない)全部のポートで署名の資源を用意できた(`s_hw[p]` が 0 でない)ときだけ 1。
 |引数 |なし
 |戻り値 a|1: 使う全部のポートで使える。0: 使えないポートがある(装置に署名オフロードが無い、または資源を作れなかった)、または使うポートが無い(`bfm_run()` で立ち上げる前など)。
@@ -7735,7 +7738,7 @@ image::call_src_bfm_dif-bfm_dif_hw_supported.drawio.svg[bfm_dif_hw_supported() �
 [cols="1,5",options="autowidth"]
 .prepare()
 |===
-|関数名 |`prepare`(`src/bfm_dif.c` 711 行目)
+|関数名 |`prepare`(`src/bfm_dif.c` 713 行目)
 |宣言 |`static int prepare(struct bfm_conn *c, uint64_t off, const void *buf, uint32_t n, const bfm_dif_t *d, int is_read, struct plan *p)`
 |目的 a|`start()` の下請けで、DIF の転送を起動してよいか(引数・接続・相手のメモリの範囲・オフロードを使えるか)を確かめ、転送に使うブロックの形を決めるための関数。
 |処理内容 a|起動の引数を確かめ、操作を `make_plan()` で入る側・出る側の形に直す。相手の公開メモリに、相手側の形で `n` ブロックが収まるかも確かめる。
@@ -7769,7 +7772,7 @@ image::call_src_bfm_dif-prepare.drawio.svg[prepare() の関係図]
 [cols="1,5",options="autowidth"]
 .start()
 |===
-|関数名 |`start`(`src/bfm_dif.c` 726 行目)
+|関数名 |`start`(`src/bfm_dif.c` 728 行目)
 |宣言 |`static int start(struct bfm_conn *c, uint64_t off, const void *buf, uint32_t n, const bfm_dif_t *d, int is_read)`
 |目的 a|`bfm_dif_write_start()` と `bfm_dif_read_start()` が共通に使う、DIF の転送を起動するための関数。起動すると最初の分が NIC に出され、その後は `bfm_dif_poll()` / `bfm_dif_wait()` で進める。
 |処理内容 a|転送を起動する。`prepare()` で引数を確かめ、その接続で前の転送が終わって結果も受け取られていれば、転送の状態(`s_job[c->index]`)を作って `JOB_RUN` にし、`progress()` で最初の分(2 面まで)を出す。
@@ -7803,7 +7806,7 @@ image::call_src_bfm_dif-start.drawio.svg[start() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_dif_write_start()
 |===
-|関数名 |`bfm_dif_write_start`(`src/bfm_dif.c` 748 行目)
+|関数名 |`bfm_dif_write_start`(`src/bfm_dif.c` 750 行目)
 |宣言 |`int bfm_dif_write_start(bfm_conn_t *c, uint64_t off, const void *src, uint32_t nblocks, const bfm_dif_t *dif)`
 |目的 a|アプリケーションが、T10-DIF の形を変える write を、終わるのを待たずに始めるための関数。待つ間にほかの処理をしたいときに使い、`bfm_dif_poll()` か `bfm_dif_wait()` で進めて結果を受け取る。
 |処理内容 a|`bfm_dif_write()` を起動だけして戻る(`start(c, off, src, nblocks, dif, 0)`)。結果は `bfm_dif_poll()` / `bfm_dif_wait()` で受け取る。
@@ -7835,7 +7838,7 @@ image::call_src_bfm_dif-bfm_dif_write_start.drawio.svg[bfm_dif_write_start() の
 [cols="1,5",options="autowidth"]
 .bfm_dif_read_start()
 |===
-|関数名 |`bfm_dif_read_start`(`src/bfm_dif.c` 754 行目)
+|関数名 |`bfm_dif_read_start`(`src/bfm_dif.c` 756 行目)
 |宣言 |`int bfm_dif_read_start(bfm_conn_t *c, uint64_t off, void *dst, uint32_t nblocks, const bfm_dif_t *dif)`
 |目的 a|アプリケーションが、T10-DIF の形を変える read を、終わるのを待たずに始めるための関数。待つ間にほかの処理をしたいときに使い、`bfm_dif_poll()` か `bfm_dif_wait()` で進めて結果を受け取る。
 |処理内容 a|`bfm_dif_read()` を起動だけして戻る(`start(c, off, dst, nblocks, dif, 1)`)。結果は `bfm_dif_poll()` / `bfm_dif_wait()` で受け取る。
@@ -7867,7 +7870,7 @@ image::call_src_bfm_dif-bfm_dif_read_start.drawio.svg[bfm_dif_read_start() の�
 [cols="1,5",options="autowidth"]
 .bfm_dif_poll()
 |===
-|関数名 |`bfm_dif_poll`(`src/bfm_dif.c` 760 行目)
+|関数名 |`bfm_dif_poll`(`src/bfm_dif.c` 762 行目)
 |宣言 |`int bfm_dif_poll(bfm_conn_t *c, bfm_dif_err_t *err)`
 |目的 a|アプリケーションが、`bfm_dif_write_start()` / `bfm_dif_read_start()` で始めた転送を待たずに進め、終わったかどうかと結果を知るための関数。終わるまで繰り返し呼ぶ。
 |処理内容 a|起動した転送を、待たずに進める(`progress()`)。まだ途中なら `BFM_DIF_INPROGRESS`。終わっていれば結果を 1 回だけ返し、次の転送を起動できる状態に戻す。
@@ -7896,7 +7899,7 @@ image::call_src_bfm_dif-bfm_dif_poll.drawio.svg[bfm_dif_poll() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_dif_wait()
 |===
-|関数名 |`bfm_dif_wait`(`src/bfm_dif.c` 772 行目)
+|関数名 |`bfm_dif_wait`(`src/bfm_dif.c` 774 行目)
 |宣言 |`int bfm_dif_wait(bfm_conn_t *c, bfm_dif_err_t *err)`
 |目的 a|アプリケーションが、始めた DIF の転送が終わるまで待って結果を受け取るための関数。進まなくなったときは、決めた時間で時間切れにして戻る。
 |処理内容 a|起動した転送が終わるまで `bfm_dif_poll()` を呼び続け、結果を返す。4096 回ごとに時刻を見て、`g_bfm_op_timeout_ms` の間まったく進まなければ(`sq_done` が変わらなければ)時間切れにする。
@@ -7926,9 +7929,9 @@ image::call_src_bfm_dif-bfm_dif_wait.drawio.svg[bfm_dif_wait() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_dif_write()
 |===
-|関数名 |`bfm_dif_write`(`src/bfm_dif.c` 794 行目)
+|関数名 |`bfm_dif_write`(`src/bfm_dif.c` 796 行目)
 |宣言 |`int bfm_dif_write(bfm_conn_t *c, uint64_t off, const void *src, uint32_t nblocks, const bfm_dif_t *dif, bfm_dif_err_t *err)`
-|目的 a|アプリケーションが、T10-DIF の保護情報(PI)を検査・付け替え・付加・削除しながら、相手の公開メモリへブロックを書くための関数。終わるまで待ってから結果を返す(待たずに始めるには `bfm_dif_write_start()`)。
+|目的 a|アプリケーションが、T10-DIF(T10 は SCSI(Small Computer System Interface の略。ディスクなどをつなぐ規格)の規格を決める委員会。512 バイトのブロックごとに 8 バイトの検査用の情報を付け、データの誤りを見つける方式)の保護情報(PI。protection information の略)を検査・付け替え・付加・削除しながら、相手の公開メモリへブロックを書くための関数。終わるまで待ってから結果を返す(待たずに始めるには `bfm_dif_write_start()`)。
 |処理内容 a|`src` の `nblocks` ブロック(入る側の形)を、T10-DIF の操作 `dif` で形を変えて、相手の公開メモリ + `off` へ書き、終わるまで待つ。`bfm_dif_write_start()` で起動し、`bfm_dif_wait()` で待つ。
 |引数 a|
 [cols="2,1,4"]
@@ -7959,7 +7962,7 @@ image::call_src_bfm_dif-bfm_dif_write.drawio.svg[bfm_dif_write() の関係図]
 [cols="1,5",options="autowidth"]
 .bfm_dif_read()
 |===
-|関数名 |`bfm_dif_read`(`src/bfm_dif.c` 801 行目)
+|関数名 |`bfm_dif_read`(`src/bfm_dif.c` 803 行目)
 |宣言 |`int bfm_dif_read(bfm_conn_t *c, uint64_t off, void *dst, uint32_t nblocks, const bfm_dif_t *dif, bfm_dif_err_t *err)`
 |目的 a|アプリケーションが、相手の公開メモリからブロックを読み、T10-DIF の保護情報(PI)を検査・付け替え・付加・削除して自分のバッファに置くための関数。終わるまで待ってから結果を返す(待たずに始めるには `bfm_dif_read_start()`)。
 |処理内容 a|相手の公開メモリ + `off` から `nblocks` ブロック(入る側の形)を読み、T10-DIF の操作 `dif` で形を変えて `dst` に置き、終わるまで待つ。`bfm_dif_read_start()` で起動し、`bfm_dif_wait()` で待つ。
@@ -8233,7 +8236,7 @@ image::call_src_bfm_fw-itoc_crc.drawio.svg[itoc_crc() の関係図]
 !===
 |戻り値 a|`BFM_OK`: 決まった(`f->len` が FW に渡す長さ)。`BFM_E_PARAM`: FW の像でない・目次が見つからない・CRC が合わない・ファイルの外を指す・欄が多すぎる・長さが決まらない(理由を表示する)。
 |前提条件 a|特になし。
-|注意事項 a|* ConnectX-4 / 4 Lx の形(FS3)の像だけを扱う。ConnectX-5 以降の形(FS4)は目次の場所が違うので断る。
+|注意事項 a|* ConnectX-4 / 4 Lx の形(FS3)の像だけを扱う。ConnectX-5 以降の形(FS4。mstflint での、ConnectX-5 以降の FW の像の形の呼び名)は目次の場所が違うので断る。
 * 実機の 14.29.1016(MT_2420110034)の .bin は 16,744,768 バイトで、渡すのは 4,840,404 バイト、消す欄は 6 つ。mstflint の `FwExtract4MBImage(img, true)` の結果とバイト単位で同じことを確かめてある。
 |使用関数 a|* `memcmp()`(外部)
 * `bfm_port_log()`(<<port_linux_vfio_port_linux-bfm_port_log,Linux 版>>・<<port_vxworks_port_vxworks-bfm_port_log,VxWorks 版>>)
@@ -8494,7 +8497,7 @@ image::call_src_bfm_fw-bfm_fw_mfrl_step.drawio.svg[bfm_fw_mfrl_step() の関係�
 
 == `port/linux_vfio/port_linux.c`
 
-移植層の Linux 版(x86-64 Linux + VFIO の試験環境)。`g_bfm_port_conn[]` が 0 でないポートの装置(`g_bfm_linux_pci_bdf[port]`)を VFIO で掴み、DMA 領域と公開メモリを `g_bfm_dma_base` / `g_bfm_mr_base` の仮想アドレスにそのまま張って、同じ値を IOVA にして `VFIO_IOMMU_MAP_DMA` する(VxWorks の「論理アドレス = 物理アドレス」を真似る)。VFIO のコンテナ(`s_container`)は全部のポートで 1 つにし、IOMMU グループは開いたものを `s_grp[]` に覚えて同じ番号なら使い回す(同じカードの 2 つの PF が同じグループのことがある)。装置の fd・設定空間の位置・BAR0 の窓はポートごとに `s_dev[port]` に持つ。BAR0 は VFIO の fd ではなく sysfs の `resource0` から UC で張り、BlueFlame に使う UAR のページだけを、窓を「前 / そのページ / 後」の mmap に張り直してから `resource0_wc` で write-combining に張り替える。UC の窓を作っている mmap の一覧はポートごとの配列 `s_dev[port].seg`(最大 `SEG_MAX` = 2 × `BFM_MAX_PORT_CONN` + 8 個)で持つ。
+移植層の Linux 版(x86-64 Linux + VFIO の試験環境)。`g_bfm_port_conn[]` が 0 でないポートの装置(`g_bfm_linux_pci_bdf[port]`)を VFIO で掴み、DMA 領域と公開メモリを `g_bfm_dma_base` / `g_bfm_mr_base` の仮想アドレスにそのまま張って、同じ値を IOVA にして `VFIO_IOMMU_MAP_DMA` する(VxWorks の「論理アドレス = 物理アドレス」を真似る)。VFIO のコンテナ(`s_container`)は全部のポートで 1 つにし、IOMMU(I/O Memory Management Unit の略。装置から見えるアドレスを変換・制限する仕組み) グループは開いたものを `s_grp[]` に覚えて同じ番号なら使い回す(同じカードの 2 つの PF が同じグループのことがある)。装置の fd・設定空間の位置・BAR0 の窓はポートごとに `s_dev[port]` に持つ。BAR0 は VFIO の fd ではなく sysfs の `resource0` から UC で張り、BlueFlame に使う UAR のページだけを、窓を「前 / そのページ / 後」の mmap に張り直してから `resource0_wc` で write-combining に張り替える。UC の窓を作っている mmap の一覧はポートごとの配列 `s_dev[port].seg`(最大 `SEG_MAX` = 2 × `BFM_MAX_PORT_CONN` + 8 個)で持つ。
 
 [[port_linux_vfio_port_linux-bfm_port_log]]
 === `bfm_port_log()`
@@ -8556,7 +8559,7 @@ image::call_port_linux_vfio_port_linux-bfm_port_time_ns.drawio.svg[bfm_port_time
 |===
 |関数名 |`bfm_port_delay_us`(`port/linux_vfio/port_linux.c` 94 行目)
 |宣言 |`void bfm_port_delay_us(uint32_t us)`
-|目的 a|指定したマイクロ秒だけ待つための関数。移植層の決まりとして用意するが、ライブラリ本体(`src/`)からは呼ばない(本体は待たずに `bfm_port_time_ns()` で時間を見る)。Linux 版では `cpu_init()` が TSC の周波数を OS の時計と比べて測るときに使う。
+|目的 a|指定したマイクロ秒だけ待つための関数。移植層の決まりとして用意するが、ライブラリ本体(`src/`)からは呼ばない(本体は待たずに `bfm_port_time_ns()` で時間を見る)。Linux 版では `cpu_init()` が TSC(Time Stamp Counter の略。CPU の中で一定の速さで増える時刻のカウンタ) の周波数を OS の時計と比べて測るときに使う。
 |処理内容 a|`nanosleep` で `us` マイクロ秒待つ。シグナルで起こされたら残りの時間を眠り直す。
 |引数 a|
 [cols="2,1,4"]
@@ -8606,7 +8609,7 @@ image::call_port_linux_vfio_port_linux-bfm_port_cpu_id.drawio.svg[bfm_port_cpu_i
 |===
 |関数名 |`linux_rdmsr`(`port/linux_vfio/port_linux.c` 116 行目)
 |宣言 |`static int linux_rdmsr(uint32_t msr, uint64_t *val)`
-|目的 a|`cpu_init()` が `bfm_x86_init()` に渡す、CPU の MSR を読む関数。ユーザ空間では MSR を読む命令を使えないので、カーネルの msr ドライバを通して読み、TSC の周波数などを CPU から求められるようにする。
+|目的 a|`cpu_init()` が `bfm_x86_init()` に渡す、CPU の MSR(Model-Specific Register の略。CPU の型ごとの設定・情報のレジスタ) を読む関数。ユーザ空間では MSR を読む命令を使えないので、カーネルの msr ドライバを通して読み、TSC の周波数などを CPU から求められるようにする。
 |処理内容 a|`/dev/cpu/N/msr`(`cpu_init()` が開いた `s_msr_fd`)を、MSR の番号の位置から 8 バイト読む。`bfm_x86_init()` に渡す、MSR を読む関数。
 |引数 a|
 [cols="2,1,4"]
@@ -8733,7 +8736,7 @@ image::call_port_linux_vfio_port_linux-vfio_open_group.drawio.svg[vfio_open_grou
 |前提条件 a|装置(と同じ IOMMU グループの装置全部)を vfio-pci に結びつけてあること。IOMMU が有効なこと。`g_bfm_linux_pci_bdf[port]` を設定してあること。
 |注意事項 a|* 失敗しても、それまでに開いた fd(コンテナ・グループ・装置)は閉じない。呼び出し側(`bfm_port_init()`)が `bfm_port_fini()` で閉じる。
 * 領域の情報(`VFIO_DEVICE_GET_REGION_INFO`)が取れないときは表示せずに -1 を返す。
-* `g_bfm_verbose` なら、ポートと BDF と IOMMU グループの番号を表示する。
+* `g_bfm_verbose` なら、ポートと BDF(bus / device / function の略。PCI の装置の番地) と IOMMU グループの番号を表示する。
 |使用関数 a|* <<port_linux_vfio_port_linux-bfm_port_log,`bfm_port_log()`>>
 * `snprintf()`(外部)
 * `readlink()`(外部)
@@ -8791,7 +8794,7 @@ image::call_port_linux_vfio_port_linux-map_region.drawio.svg[map_region() の関
 |===
 |関数名 |`bfm_port_init`(`port/linux_vfio/port_linux.c` 262 行目)
 |宣言 |`int bfm_port_init(void)`
-|目的 a|ライブラリが、最初の `bfm_run()` で(ポートの立ち上げより前に)1 回だけ呼ぶ、移植層を使えるようにする関数。呼ぶと、使うポートの装置に設定空間と BAR0 から触れるようになり、DMA 領域と公開メモリが CPU と NIC の両方から同じアドレスで触れるようになり、時刻が取れるようになる。移植する人は、この関数でこれらを用意する。
+|目的 a|ライブラリが、最初の `bfm_run()` で(ポートの立ち上げより前に)1 回だけ呼ぶ、移植層を使えるようにする関数。呼ぶと、使うポートの装置に設定空間と BAR0(Base Address Register 0 の略。装置のレジスタを CPU のアドレスに見せる窓の 0 番) から触れるようになり、DMA(Direct Memory Access の略。装置が CPU を通さずにメモリを読み書きすること) 領域と公開メモリが CPU と NIC の両方から同じアドレスで触れるようになり、時刻が取れるようになる。移植する人は、この関数でこれらを用意する。
 |処理内容 a|移植層を立ち上げる。`g_bfm_port_conn[]` が 0 でないポートの装置を全部 VFIO で掴み(`vfio_open_device()`)、それから DMA 領域と公開メモリを `g_bfm_dma_base` / `g_bfm_mr_base` に張って IOVA に対応づける(`map_region()`)。`cpu_init()` で CPU を調べる(TSC の周波数・MSR。時刻と待ちには使わない)。`g_bfm_cpu_awake` が 0 でなければ `/dev/cpu_dma_latency` に 0 を書いて fd を開いたままにし、CPU を深い C-state に入れない。
 |引数 |なし
 |戻り値 a|0: 成功。-1: 失敗(装置を掴んだ後の失敗では、取ったものは `bfm_port_fini()` で返してある)。
@@ -8847,7 +8850,7 @@ image::call_port_linux_vfio_port_linux-bfm_port_fini.drawio.svg[bfm_port_fini() 
 |===
 |関数名 |`bfm_port_pci_read32`(`port/linux_vfio/port_linux.c` 331 行目)
 |宣言 |`uint32_t bfm_port_pci_read32(unsigned port, uint32_t off)`
-|目的 a|ライブラリが、ポートの立ち上げで装置の PCIe の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。移植する人は、ポートの番号で選んだ装置の設定空間から 32bit を読む関数を用意する。Linux 版は VFIO を通して読む。
+|目的 a|ライブラリが、ポートの立ち上げで装置の PCIe(PCI Express の略。CPU と装置をつなぐバス)の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。移植する人は、ポートの番号で選んだ装置の設定空間から 32bit を読む関数を用意する。Linux 版は VFIO(Virtual Function I/O の略。Linux で装置をユーザ空間のプログラムへ直接渡す仕組み) を通して読む。
 |処理内容 a|ポート `port` の PCIe の設定空間の `off` から 32bit を読む。VFIO の装置の fd(`s_dev[port].device`)の設定空間の領域を `pread` する。
 |引数 a|
 [cols="2,1,4"]
@@ -9238,7 +9241,7 @@ image::call_port_linux_vfio_port_linux-seg_add.drawio.svg[seg_add() の関係図
 |===
 |関数名 |`bfm_port_bar0_wc`(`port/linux_vfio/port_linux.c` 487 行目)
 |宣言 |`volatile uint8_t *bfm_port_bar0_wc(unsigned port, uint64_t off, uint64_t len)`
-|目的 a|ライブラリが、接続ごとの UAR(ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになる。NULL が返れば BlueFlame を使わずにドアベルだけで動かすので、移植する人は、用意できない環境では NULL を返せばよい。
+|目的 a|ライブラリが、接続ごとの UAR(User Access Region の略。ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになる。NULL が返れば BlueFlame を使わずにドアベルだけで動かすので、移植する人は、用意できない環境では NULL を返せばよい。
 |処理内容 a|ポート `port` の BAR0 の `[off, off+len)`(UAR の 1 ページ)を、同じ仮想アドレスのまま write-combining に張り替えて先頭を返す。その範囲を含む UC の mmap を探し、範囲の前と後を UC で張り直して元の mmap をその範囲だけに縮め、その範囲を外してから sysfs の `resource0_wc` で張る。失敗したらその範囲を UC に戻して NULL を返す。
 |引数 a|
 [cols="2,1,4"]
@@ -9250,7 +9253,7 @@ image::call_port_linux_vfio_port_linux-seg_add.drawio.svg[seg_add() の関係図
 !===
 |戻り値 a|WC で張った先頭(= BAR0 の窓の `off` の位置)。BlueFlame を使えないときは NULL。
 |前提条件 a|`bfm_port_bar0_map(port, …)` が sysfs から張れていること。
-|注意事項 a|* x86 の PAT は同じ物理ページに別の型を許さず、登録は mmap のページが全部外れるまで残るので、元の mmap を張り直して範囲だけに縮めてから外す。
+|注意事項 a|* x86 の PAT(Page Attribute Table の略。メモリのページごとのキャッシュの種類を決める x86 の仕組み) は同じ物理ページに別の型を許さず、登録は mmap のページが全部外れるまで残るので、元の mmap を張り直して範囲だけに縮めてから外す。
 * 返った後は、`bfm_port_bar0_map()` の窓のそのページも WC になっている。
 * 一覧が空のときは、BAR0 全体を 1 つの区間として足してから探す。
 * 一覧が満杯に近い(残り 2 個未満)ときや、範囲を含む mmap が一覧に無いときは NULL を返す。
@@ -9307,7 +9310,7 @@ image::call_port_linux_vfio_port_linux-bfm_port_bar0_wc_release.drawio.svg[bfm_p
 
 == `port/vxworks/port_vxworks.c`
 
-移植層の x86-64 VxWorks 版(論理アドレス = 物理アドレス)。**この版は未検証(VxWorks の機材で動かしていない)。** VxWorks 固有の関数は使わない(使うのは C の `vprintf` だけ)。時刻と待ちは TSC で作る(`port/x86/bfm_x86.c`)。MSR は `rdmsr` 命令で読むので、bfmem はカーネル(DKM)のタスクから使う。DMA 領域・公開メモリ(論理 = 物理・ライトバック)と BAR0(論理 = 物理・キャッシュしない属性)を張るのは BSP 側の役目で、この版はアドレスをそのまま返す。x86 の DMA はキャッシュと一貫しているので、キャッシュの操作はしない。ConnectX はポートごとに別の PCIe の function なので、設定空間と BAR0 はポート(引数 `port`)ごとに扱う。PCIe の設定空間は ECAM(`g_bfm_pcie_ecam_base`)を、ポートごとの bus / dev / func(`g_bfm_pci_bus[]` / `g_bfm_pci_dev[]` / `g_bfm_pci_func[]`)で直接読み書きする(設定空間はリトルエンディアンなので、バイト順はそのまま)。BlueFlame には、BSP がポートごとに PAT の WC で張った BAR0 全体の write-combining の別名(`g_bfm_bar0_wc_va[]`)を使う。
+移植層の x86-64 VxWorks 版(論理アドレス = 物理アドレス)。**この版は未検証(VxWorks の機材で動かしていない)。** VxWorks 固有の関数は使わない(使うのは C の `vprintf` だけ)。時刻と待ちは TSC で作る(`port/x86/bfm_x86.c`)。MSR は `rdmsr` 命令で読むので、bfmem はカーネル(DKM。Downloadable Kernel Module の略。VxWorks に後から読み込むプログラム)のタスクから使う。DMA 領域・公開メモリ(論理 = 物理・ライトバック)と BAR0(論理 = 物理・キャッシュしない属性)を張るのは BSP(Board Support Package の略。VxWorks を個々のボードで動かすための部分) 側の役目で、この版はアドレスをそのまま返す。x86 の DMA はキャッシュと一貫しているので、キャッシュの操作はしない。ConnectX はポートごとに別の PCIe の function なので、設定空間と BAR0 はポート(引数 `port`)ごとに扱う。PCIe の設定空間は ECAM(`g_bfm_pcie_ecam_base`)を、ポートごとの bus / dev / func(`g_bfm_pci_bus[]` / `g_bfm_pci_dev[]` / `g_bfm_pci_func[]`)で直接読み書きする(設定空間はリトルエンディアンなので、バイト順はそのまま)。BlueFlame には、BSP がポートごとに PAT の WC で張った BAR0 全体の write-combining の別名(`g_bfm_bar0_wc_va[]`)を使う。
 
 [[port_vxworks_port_vxworks-bfm_port_log]]
 === `bfm_port_log()`
@@ -9455,7 +9458,7 @@ image::call_port_vxworks_port_vxworks-vx_rdmsr.drawio.svg[vx_rdmsr() の関係�
 |引数 |なし
 |戻り値 a|0: 成功。-1: `g_bfm_pcie_ecam_base` が 0、または TSC の周波数が分からない(理由を表示する)。
 |前提条件 a|`g_bfm_dma_*` と `g_bfm_mr_*` の物理メモリが OS に使われず、論理 = 物理・ライトバックで張られていること(BSP の役目)。`g_bfm_pcie_ecam_base` を設定してあること。カーネルのタスクから呼ぶこと。
-|注意事項 a|* `g_bfm_cpu_awake` はこの版では何もしない(深い C-state は BIOS / BSP で止める)。
+|注意事項 a|* `g_bfm_cpu_awake` はこの版では何もしない(深い C-state は BIOS(Basic Input/Output System の略) / BSP で止める)。
 * `g_bfm_verbose` なら CPU の名前・TSC・周波数・パッケージ C-state の上限を表示する。
 * VxWorks の実機で未検証。
 |使用関数 a|* <<port_vxworks_port_vxworks-bfm_port_log,`bfm_port_log()`>>
@@ -9556,7 +9559,7 @@ image::call_port_vxworks_port_vxworks-ecam.drawio.svg[ecam() の関係図]
 |===
 |関数名 |`bfm_port_pci_read32`(`port/vxworks/port_vxworks.c` 92 行目)
 |宣言 |`uint32_t bfm_port_pci_read32(unsigned port, uint32_t off)`
-|目的 a|ライブラリが、ポートの立ち上げで装置の PCIe の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。VxWorks 版は OS の PCI の関数を使わず、ECAM を直接読む。
+|目的 a|ライブラリが、ポートの立ち上げで装置の PCIe(PCI Express の略。CPU と装置をつなぐバス)の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。VxWorks 版は OS の PCI の関数を使わず、ECAM を直接読む。
 |処理内容 a|ポート `port` の PCIe の設定空間の `off` から 32bit を ECAM で直接読む。設定空間はリトルエンディアンなので、x86 ではそのまま返す。
 |引数 a|
 [cols="2,1,4"]
@@ -9817,7 +9820,7 @@ image::call_port_vxworks_port_vxworks-bfm_port_bar0_unmap.drawio.svg[bfm_port_ba
 |===
 |関数名 |`bfm_port_bar0_wc`(`port/vxworks/port_vxworks.c` 173 行目)
 |宣言 |`volatile uint8_t *bfm_port_bar0_wc(unsigned port, uint64_t off, uint64_t len)`
-|目的 a|ライブラリが、接続ごとの UAR(ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになり、NULL なら BlueFlame を使わずに動かす。VxWorks 版は張り替えをせず、BSP が BAR0 全体を write-combining で張った別名を用意しておけばその中のアドレスを返す。
+|目的 a|ライブラリが、接続ごとの UAR(User Access Region の略。ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになり、NULL なら BlueFlame を使わずに動かす。VxWorks 版は張り替えをせず、BSP が BAR0 全体を write-combining で張った別名を用意しておけばその中のアドレスを返す。
 |処理内容 a|ポート `port` の BAR0 の `[off, off+len)` を write-combining で触れるアドレスを返す。範囲が BAR0(`bfm_port_bar0_map()` で覚えた大きさ `s_bar_size[port]`)の中にあることを確かめ、BSP が用意した BAR0 全体の WC の別名 `g_bfm_bar0_wc_va[port]` に `off` を足す。
 |引数 a|
 [cols="2,1,4"]
@@ -9872,11 +9875,11 @@ image::call_port_vxworks_port_vxworks-bfm_port_bar0_wc_release.drawio.svg[bfm_po
 
 == `port/x86/bfm_x86.c`
 
-x86-64 の CPU を直接触る部品(Linux 版と VxWorks 版の移植層の両方から使う。OS の機能は使わず、表示だけ `bfm_port_log()`)。CPU の命令はアセンブラの関数(`port/x86/bfm_x86_asm.S`、下の表)で出す。TSC の周波数を `g_bfm_tsc_hz` → CPUID 15h → CPUID 16h → `MSR_PLATFORM_INFO` の順に決め、TSC から時刻(ナノ秒)と空回りの待ちを作る(VxWorks 版の `bfm_port_time_ns()` / `bfm_port_delay_us()` はこれ)。`g_bfm_verbose` のとき、CPU の名前・TSC・周波数(基準・最小・ターボの最大・今の倍率・APERF / MPERF で測った実効)・パッケージ C-state の上限を MSR で読んで表示する。MSR は移植層が渡す関数で読む(VxWorks 版は `rdmsr` 命令、Linux 版は `/dev/cpu/N/msr`)。存在しない MSR を読むと #GP で落ちるので、CPUID で機能を確かめ、機種ごとの MSR は Intel の family 6 のときだけ読む。
+x86-64 の CPU を直接触る部品(Linux 版と VxWorks 版の移植層の両方から使う。OS の機能は使わず、表示だけ `bfm_port_log()`)。CPU の命令はアセンブラの関数(`port/x86/bfm_x86_asm.S`、下の表)で出す。TSC の周波数を `g_bfm_tsc_hz` → CPUID 15h → CPUID 16h → `MSR_PLATFORM_INFO` の順に決め、TSC から時刻(ナノ秒)と空回りの待ちを作る(VxWorks 版の `bfm_port_time_ns()` / `bfm_port_delay_us()` はこれ)。`g_bfm_verbose` のとき、CPU の名前・TSC・周波数(基準・最小・ターボの最大・今の倍率・APERF(actual performance clock counter の略。実際に動いたクロックの数を数える MSR) / MPERF(maximum performance clock counter の略。基準のクロックの数を数える MSR) で測った実効)・パッケージ C-state の上限を MSR で読んで表示する。MSR は移植層が渡す関数で読む(VxWorks 版は `rdmsr` 命令、Linux 版は `/dev/cpu/N/msr`)。存在しない MSR を読むと #GP で落ちるので、CPUID で機能を確かめ、機種ごとの MSR は Intel の family 6 のときだけ読む。
 
 === アセンブラの関数(`port/x86/bfm_x86_asm.S`)
 
-命令 1 つずつを包んだ関数。宣言は `port/x86/bfm_x86.h`。呼び出し規約は System V AMD64(引数は edi / rdi・esi / rsi・rdx の順、戻り値は rax)。フロー図と関係図は無い。
+命令 1 つずつを包んだ関数。宣言は `port/x86/bfm_x86.h`。呼び出し規約は System V AMD64(UNIX 系の OS が x86-64 で使う、関数の呼び出しの決まり。引数は edi / rdi・esi / rsi・rdx の順、戻り値は rax)。フロー図と関係図は無い。
 
 [cols="2,3,4",options="autowidth"]
 .アセンブラの関数
@@ -9901,7 +9904,7 @@ x86-64 の CPU を直接触る部品(Linux 版と VxWorks 版の移植層の両�
 |引数 |なし
 |戻り値 a|なし
 |前提条件 a|特になし(CPUID はどの特権でも使える)。
-|注意事項 a|* family が 0xf なら拡張 family を足し、family が 6 か 0xf なら拡張 model を上位 4bit に足す(Intel SDM の規則)。
+|注意事項 a|* family が 0xf なら拡張 family を足し、family が 6 か 0xf なら拡張 model を上位 4bit に足す(Intel SDM(Intel の Software Developer's Manual の略) の規則)。
 * 名前(CPUID 8000_0002h〜8000_0004h)が無い CPU では空の文字列にする。
 |使用関数 a|* <<asm-bfm_x86_cpuid,`bfm_x86_cpuid()`>>(アセンブラ)
 * `memcpy()`(外部)
@@ -10086,7 +10089,7 @@ image::call_port_x86_bfm_x86-bfm_x86_delay_us.drawio.svg[bfm_x86_delay_us() の�
 |引数 |なし
 |戻り値 a|なし
 |前提条件 a|`bfm_x86_init()` が成功していること(`bfm_x86_init()` が `g_bfm_verbose` のときに呼ぶ)。
-|注意事項 a|* ターボの最大は CPUID 6 の eax[1]、今の倍率は CPUID 1 の ecx[7](EIST)、APERF / MPERF は CPUID 6 の ecx[0] があるときだけ読む。
+|注意事項 a|* ターボの最大は CPUID 6 の eax[1]、今の倍率は CPUID 1 の ecx[7](EIST。Enhanced Intel SpeedStep Technology の略。負荷に合わせて CPU のクロックを変える機能)、APERF / MPERF は CPUID 6 の ecx[0] があるときだけ読む。
 * パッケージ C-state の上限の符号は機種ごとに違うので、数をそのまま出す。
 * 実効の周波数を測るために 10ms 空回りする。
 * Linux 版の MSR は開いたときの CPU のもので、空回りしている CPU と違うことがある。
@@ -10107,8 +10110,8 @@ image::call_port_x86_bfm_x86-bfm_x86_report.drawio.svg[bfm_x86_report() の関�
 試験プログラム `bfmem_test`(Linux + VFIO)。**両方のノードで同じものを動かす**(双方向)。掛け側・受け側は IP の大小で自動で決まり(小さいほうが掛け側)、相手の MAC も自動で取る。動きはコマンドの引数で選ぶ。
 
 * `run <相手のIP> [ポート1の相手のIP]`: `-t` 本のスレッドから代表 API `bfm_run()` を同時に呼んで全部の接続を張る(`run_up()`)。張れたら、接続 (p0, 0) で相手の公開メモリへ一通りの操作をして確かめ(`run_checks()`)、続けて全部の接続に 1 本ずつスレッドを付けて同時に転送し、1 回ずつ完了を待つ関数と多重度つきの関数(`bfm_write_async()` / `bfm_read_async()`。`-Q` 個まで出しておく)の速さを測る(`run_mt()`)。`-z`(両方のノードに付ける)なら、相手が BYE を送らずに QP を消した接続で、ACK・応答が返らないときの時間切れを確かめる(`run_silent()`)。`-x` なら範囲の外の read と張り直しも確かめる(`run_oob()`)。区切りごとに相手と足並みをそろえ(`sync_at()`)、最後に模型の hash と自分の公開メモリの hash を表示する。相手も同時に、こちらへ同じことをする。
-* `serve <相手のIP> [ポート1の相手のIP]`: 接続を張って保つだけ(bench の相手)。Ctrl-\(SIGQUIT)で自分の公開メモリの hash を表示する。
-* `bench <相手のIP>`: 接続 1 本で write / read を 4B〜256KiB、多重度 1・4・8・16 で流し、IOPS・MB/s・平均遅延を表示する(相手は `serve -c 1`)。
+* `serve <相手のIP> [ポート1の相手のIP]`: 接続を張って保つだけ(bench の相手)。Ctrl-\(SIGQUIT。Ctrl+\ で送られる、プログラムを止めるシグナル)で自分の公開メモリの hash を表示する。
+* `bench <相手のIP>`: 接続 1 本で write / read を 4B〜256KiB、多重度 1・4・8・16 で流し、IOPS(I/O operations per second の略。1 秒あたりの操作の数)・MB/s・平均遅延を表示する(相手は `serve -c 1`)。
 * `info <相手のIP>`: ポートを立ち上げて能力を表示するだけ(接続は待たない)。
 
 ポート 1 を使うのは、ポート 1 の相手の IP を書いたときだけ(`-D`・`-I` でポート 1 の装置と自分の IP)。
@@ -10201,7 +10204,7 @@ image::call_test_bfm_test-pattern.drawio.svg[pattern() の関係図]
 |関数名 |`fnv1a`(`test/bfm_test.c` 71 行目)
 |宣言 |`static uint64_t fnv1a(const volatile uint8_t *p, uint32_t n)`
 |目的 a|run の最後などに、自分の公開メモリのデータ領域と、相手の中身として手元に持つ模型が一致するかを、両方のノードの表示で見比べるための hash を得る関数。
-|処理内容 a|p から n バイトの FNV-1a 64 の hash を計算する。
+|処理内容 a|p から n バイトの FNV-1a(Fowler-Noll-Vo の略。簡単なハッシュの計算方法) 64 の hash を計算する。
 |引数 a|
 [cols="2,1,4"]
 !===
@@ -12825,18 +12828,21 @@ image::call_test_bfm_test-main.drawio.svg[main() の関係図]
 [[perf]]
 == 性能(実機の測定)
 
-2026-11-14 に実機(OptiPlex と Precision の ConnectX-4 Lx どうし)で測った、データ経路の関数の性能。
+2026-11-27 に実機(OptiPlex と Precision の ConnectX-4(100GbE)どうし)で測った、データ経路の関数の性能。
 物理コアの数(打つスレッドの数)を 1〜4 にして、*両方のノードが同時に同じ項目を打つ*(両方向)。表とグラフの値は、
 各ノードが自分で打った分(OptiPlex の列 = OptiPlex が Precision の公開メモリへ打った分、Precision の列 = その逆)。
 測り方は `bfmem_test perf`(`run_perf()`)。この章の表とグラフは `doc/spec/perf.json` から作る
 (`perf.json` は `doc/spec/perf_import.py` が両方のノードのログから作る)。
+前の測定(2026-11-14、ConnectX-4 Lx の 25GbE × 2 ポート)との比べは `TEST_PLAN.md` の 2026-11-27 の記録にある。
 
 === 測定の条件
 
-* 機械: OptiPlex(Intel Core i3-8100、4 コア・HT なし、3.6GHz)と Precision 5820(Intel Xeon W-2245、物理 8 コア × HT 2、
-  最大 4.5〜4.7GHz)。NIC はどちらも ConnectX-4 Lx(25GbE、FW 14.32.1900 / 14.29.1016)。2 ポートをそれぞれ直結(スイッチなし)。
+* 機械: OptiPlex(Intel Core i3-8100、4 コア・HT(Hyper-Threading の略。1 つのコアで 2 つのスレッドを動かす機能) なし、3.6GHz)と Precision 5820(Intel Xeon W-2245、物理 8 コア × HT 2、
+  最大 4.5〜4.7GHz)。NIC はどちらも ConnectX-4(MT27700、100GbE、FW 12.28.2006 / 12.27.4000)。1 ポートをケーブル 1 本で直結(スイッチなし)。
+* PCIe の世代と幅: OptiPlex は Gen3 x16(Gen3 は PCIe の第 3 世代で 1 レーン 8GT/s(毎秒 8G 回の転送)、x16 はレーンの数)、Precision は Gen3 x8(差したスロットの配線が x8。PCIe の上限は 1 方向 約 63Gb/s = 約 7.9GB/s)。
+  比べるための Linux どうし(`ib_write_bw -R`、64KiB、QP 4 本、片方向)は OptiPlex → Precision 58.09Gb/s、逆 55.47Gb/s。
 * スレッド k は CPU k に固定(N = 1〜4 なら CPU 0〜N−1。Precision の HT の相方は CPU k + 8 なので、どれも別の物理コア)。
-  スレッド k は接続 1 本(ポート k % 2 の接続 k / 2)を使う(2 ポートに交互)。相手の公開メモリの、スレッドごとに別の区画へ打つ。
+  スレッド k は接続 k を 1 本使う(1 ポートに 4 本)。相手の公開メモリの、スレッドごとに別の区画へ打つ。
 * 1 項目(操作 × 長さ × コアの数)あたり 2 秒打ち続ける(回数ではなく時間で区切る)。項目ごとに両方のノードで足並みをそろえる。
   測っている間、`bfm_run()` を回すスレッドは置かない。
 * 経路 MTU 1024 バイト、BlueFlame あり、inline は 220 バイトまで、scatter to CQE あり(32 バイトまでの read の応答は CQE に入る)。
@@ -12844,10 +12850,10 @@ image::call_test_bfm_test-main.drawio.svg[main() の関係図]
   長さは `bfm_inline_max()`(220 バイト)までなので、4 バイトと 64 バイトだけを測った。
 * `bfm_read_async()` は多重度 64(`g_bfm_qdepth`)。この測定のときだけ、1 回の長さの上限 `g_bfm_async_buf_size` を 32KiB にした(既定 4KiB)。
 * CAS・FAA の 4 バイトは `bfm_cas32()` / `bfm_faa32()`、8 バイトは `bfm_cas()` / `bfm_faa()`(1 回ずつ完了を待つ)。
-* DIF は SW(CPU が CRC を計算する。ConnectX-4 Lx には署名オフロードが無い)の CHECK(PI を検査してそのまま渡す。520 → 520 バイト)。
-  CRC16 は PCLMULQDQ の方法(`g_bfm_dif_clmul` = 1。両方の CPU にある)。512 バイトあたり OptiPlex 42ns・Precision 32ns(`bfmem_test crc`)。
-  1 ブロック = データ 512 バイト + PI 8 バイト。read は先に相手のメモリへ正しい PI つきのデータを書いてから読む。
-  MB/s はデータ 512 バイト × ブロックの数で数える(PI の 8 バイトは数えない)。
+* DIF は SW(CPU が CRC を計算する)の CHECK(PI を検査してそのまま渡す。520 → 520 バイト)。ConnectX-4 には署名オフロードがあるが、
+  この測定では使っていない。CRC16 は PCLMULQDQ の方法(`g_bfm_dif_clmul` = 1。両方の CPU にある)。512 バイトあたり OptiPlex 42ns・
+  Precision 32ns(`bfmem_test crc`)。1 ブロック = データ 512 バイト + PI 8 バイト。read は先に相手のメモリへ正しい PI つきのデータを
+  書いてから読む。MB/s はデータ 512 バイト × ブロックの数で数える(PI の 8 バイトは数えない)。
 * 全部の測定で誤りは 0(誤りがあればその行の値を使わない)。
 
 === IOPS
@@ -12858,26 +12864,26 @@ image::call_test_bfm_test-main.drawio.svg[main() の関係図]
 [cols="3,2,1,1,1,1,1,1,1,1",options="header"]
 |===
 |項目 |長さ |OptiPlex 1 コア |OptiPlex 2 コア |OptiPlex 3 コア |OptiPlex 4 コア |Precision 1 コア |Precision 2 コア |Precision 3 コア |Precision 4 コア 
-|`bfm_write_post` |4B |12,086,314 |22,156,052 |32,897,910 |42,609,177 |7,538,625 |15,100,625 |23,265,504 |30,700,511 
-|`bfm_write_post` |64B |10,141,354 |19,138,274 |23,280,651 |25,366,251 |7,154,716 |14,130,405 |20,861,819 |27,606,755 
-|`bfm_read` |4B |583,856 |1,066,654 |1,576,237 |2,073,105 |588,671 |1,136,380 |1,681,026 |2,220,393 
-|`bfm_read` |64B |498,154 |963,498 |1,432,207 |1,851,292 |545,509 |1,040,971 |1,541,980 |2,049,445 
-|`bfm_read` |256B |460,894 |897,404 |1,339,138 |1,769,348 |506,984 |982,380 |1,461,787 |1,930,331 
-|`bfm_read` |32kB |56,793 |111,009 |135,725 |166,490 |56,809 |111,771 |140,728 |174,774 
-|`bfm_read_async` |4B |5,634,380 |11,013,127 |13,016,953 |15,241,739 |3,360,855 |6,996,299 |10,888,937 |14,188,759 
-|`bfm_read_async` |64B |4,213,442 |8,196,948 |11,411,021 |14,752,488 |3,682,659 |7,438,428 |10,683,737 |13,815,561 
-|`bfm_read_async` |256B |4,013,058 |7,686,272 |9,645,567 |10,647,501 |3,517,359 |7,043,257 |9,837,186 |9,890,509 
-|`bfm_read_async` |32kB |88,019 |176,050 |172,482 |144,055 |88,032 |175,030 |148,944 |123,760 
-|`bfm_cas` |4B |573,937 |1,105,733 |1,653,355 |2,164,071 |574,584 |1,106,326 |1,656,565 |2,169,259 
-|`bfm_cas` |8B |571,316 |1,065,242 |1,569,266 |2,038,124 |573,149 |1,114,358 |1,661,911 |2,175,618 
-|`bfm_faa` |4B |576,166 |1,107,800 |1,655,640 |2,119,810 |577,670 |1,105,994 |1,658,015 |2,166,326 
-|`bfm_faa` |8B |571,823 |1,102,605 |1,647,587 |2,143,354 |572,558 |1,103,275 |1,652,248 |2,155,023 
-|`bfm_dif_write` |16 ブロック(8kB) |152,993 |282,425 |355,940 |411,095 |152,918 |282,335 |349,373 |410,333 
-|`bfm_dif_write` |64 ブロック(32kB) |51,072 |99,036 |122,597 |149,132 |51,046 |98,986 |120,979 |151,816 
-|`bfm_dif_write` |512 ブロック(256kB) |9,069 |17,971 |19,021 |20,070 |9,065 |17,965 |19,063 |20,334 
-|`bfm_dif_read` |16 ブロック(8kB) |119,578 |230,404 |332,710 |438,112 |120,071 |242,661 |348,624 |452,953 
-|`bfm_dif_read` |64 ブロック(32kB) |40,391 |78,127 |111,917 |139,635 |40,380 |79,053 |117,778 |157,146 
-|`bfm_dif_read` |512 ブロック(256kB) |9,042 |18,262 |20,010 |21,688 |9,018 |18,249 |20,010 |21,667 
+|`bfm_write_post` |4B |11,727,208 |22,123,635 |34,497,832 |45,601,889 |8,068,443 |15,603,592 |23,865,679 |31,247,449 
+|`bfm_write_post` |64B |9,995,384 |19,554,250 |29,386,593 |37,465,076 |7,104,195 |14,312,294 |21,471,598 |22,645,660 
+|`bfm_read` |4B |660,323 |1,276,826 |1,913,938 |2,542,852 |666,352 |1,279,661 |1,915,437 |2,546,303 
+|`bfm_read` |64B |581,531 |1,138,428 |1,694,419 |2,234,295 |618,570 |1,195,468 |1,787,317 |2,369,783 
+|`bfm_read` |256B |547,811 |1,042,524 |1,551,915 |2,057,017 |579,206 |1,142,841 |1,694,338 |2,241,513 
+|`bfm_read` |32kB |105,738 |167,997 |205,407 |209,597 |115,701 |182,240 |202,702 |201,980 
+|`bfm_read_async` |4B |4,250,085 |7,686,512 |10,962,871 |14,696,588 |3,763,397 |6,956,577 |10,084,933 |13,304,591 
+|`bfm_read_async` |64B |3,947,651 |7,165,424 |10,118,214 |13,639,992 |3,795,437 |7,100,148 |10,017,637 |13,278,766 
+|`bfm_read_async` |256B |3,697,497 |7,298,114 |10,657,168 |10,349,128 |3,571,076 |7,002,755 |9,599,159 |7,936,875 
+|`bfm_read_async` |32kB |191,776 |200,809 |165,858 |148,734 |189,641 |167,857 |138,742 |123,822 
+|`bfm_cas` |4B |639,762 |1,275,744 |1,901,171 |2,434,234 |641,116 |1,277,244 |1,905,959 |2,469,530 
+|`bfm_cas` |8B |640,050 |1,243,292 |1,808,733 |2,267,890 |641,566 |1,277,627 |1,912,621 |2,509,116 
+|`bfm_faa` |4B |639,819 |1,276,546 |1,895,186 |2,326,684 |641,497 |1,277,284 |1,906,613 |2,482,103 
+|`bfm_faa` |8B |640,189 |1,276,624 |1,896,627 |2,316,528 |640,465 |1,277,326 |1,905,316 |2,487,749 
+|`bfm_dif_write` |16 ブロック(8kB) |228,591 |428,923 |599,206 |689,748 |228,330 |409,261 |566,112 |715,649 
+|`bfm_dif_write` |64 ブロック(32kB) |86,077 |143,496 |184,031 |195,119 |86,044 |157,045 |195,791 |206,790 
+|`bfm_dif_write` |512 ブロック(256kB) |17,092 |18,261 |18,564 |19,307 |17,726 |23,036 |23,069 |22,294 
+|`bfm_dif_read` |16 ブロック(8kB) |178,243 |320,264 |454,508 |573,795 |227,228 |400,265 |577,282 |706,451 
+|`bfm_dif_read` |64 ブロック(32kB) |60,899 |109,373 |146,012 |175,475 |85,449 |143,967 |186,279 |200,609 
+|`bfm_dif_read` |512 ブロック(256kB) |16,081 |23,441 |25,242 |24,836 |18,252 |20,843 |19,260 |18,929 
 |===
 
 === MB/s
@@ -12888,26 +12894,26 @@ image::call_test_bfm_test-main.drawio.svg[main() の関係図]
 [cols="3,2,1,1,1,1,1,1,1,1",options="header"]
 |===
 |項目 |長さ |OptiPlex 1 コア |OptiPlex 2 コア |OptiPlex 3 コア |OptiPlex 4 コア |Precision 1 コア |Precision 2 コア |Precision 3 コア |Precision 4 コア 
-|`bfm_write_post` |4B |48.4 |88.6 |132 |170 |30.1 |60.4 |93.1 |123 
-|`bfm_write_post` |64B |649 |1225 |1490 |1623 |458 |904 |1335 |1767 
-|`bfm_read` |4B |2.3 |4.3 |6.3 |8.3 |2.4 |4.5 |6.7 |8.9 
-|`bfm_read` |64B |31.9 |61.7 |91.7 |118 |34.9 |66.6 |98.7 |131 
-|`bfm_read` |256B |118 |230 |343 |453 |130 |251 |374 |494 
-|`bfm_read` |32kB |1861 |3638 |4447 |5456 |1862 |3662 |4611 |5727 
-|`bfm_read_async` |4B |22.5 |44.0 |52.1 |61.0 |13.4 |28.0 |43.6 |56.8 
-|`bfm_read_async` |64B |270 |525 |730 |944 |236 |476 |684 |884 
-|`bfm_read_async` |256B |1027 |1968 |2469 |2726 |900 |1803 |2518 |2532 
-|`bfm_read_async` |32kB |2884 |5769 |5652 |4720 |2885 |5735 |4881 |4055 
-|`bfm_cas` |4B |2.3 |4.4 |6.6 |8.7 |2.3 |4.4 |6.6 |8.7 
-|`bfm_cas` |8B |4.6 |8.5 |12.6 |16.3 |4.6 |8.9 |13.3 |17.4 
-|`bfm_faa` |4B |2.3 |4.4 |6.6 |8.5 |2.3 |4.4 |6.6 |8.7 
-|`bfm_faa` |8B |4.6 |8.8 |13.2 |17.1 |4.6 |8.8 |13.2 |17.2 
-|`bfm_dif_write` |16 ブロック(8kB) |1253 |2314 |2916 |3368 |1253 |2313 |2862 |3361 
-|`bfm_dif_write` |64 ブロック(32kB) |1674 |3245 |4017 |4887 |1673 |3244 |3964 |4975 
-|`bfm_dif_write` |512 ブロック(256kB) |2377 |4711 |4986 |5261 |2376 |4709 |4997 |5330 
-|`bfm_dif_read` |16 ブロック(8kB) |980 |1887 |2726 |3589 |984 |1988 |2856 |3711 
-|`bfm_dif_read` |64 ブロック(32kB) |1324 |2560 |3667 |4576 |1323 |2590 |3859 |5149 
-|`bfm_dif_read` |512 ブロック(256kB) |2370 |4787 |5246 |5685 |2364 |4784 |5246 |5680 
+|`bfm_write_post` |4B |46.9 |88.5 |138 |182 |32.3 |62.4 |95.5 |125 
+|`bfm_write_post` |64B |640 |1251 |1881 |2398 |455 |916 |1374 |1449 
+|`bfm_read` |4B |2.6 |5.1 |7.7 |10.2 |2.7 |5.1 |7.7 |10.2 
+|`bfm_read` |64B |37.2 |72.9 |108 |143 |39.6 |76.5 |114 |152 
+|`bfm_read` |256B |140 |267 |397 |527 |148 |293 |434 |574 
+|`bfm_read` |32kB |3465 |5505 |6731 |6868 |3791 |5972 |6642 |6618 
+|`bfm_read_async` |4B |17.0 |30.8 |43.9 |58.8 |15.1 |27.8 |40.3 |53.2 
+|`bfm_read_async` |64B |253 |459 |648 |873 |243 |454 |641 |850 
+|`bfm_read_async` |256B |947 |1868 |2728 |2649 |914 |1793 |2457 |2032 
+|`bfm_read_async` |32kB |6284 |6580 |5435 |4874 |6214 |5500 |4546 |4057 
+|`bfm_cas` |4B |2.6 |5.1 |7.6 |9.7 |2.6 |5.1 |7.6 |9.9 
+|`bfm_cas` |8B |5.1 |9.9 |14.5 |18.1 |5.1 |10.2 |15.3 |20.1 
+|`bfm_faa` |4B |2.6 |5.1 |7.6 |9.3 |2.6 |5.1 |7.6 |9.9 
+|`bfm_faa` |8B |5.1 |10.2 |15.2 |18.5 |5.1 |10.2 |15.2 |19.9 
+|`bfm_dif_write` |16 ブロック(8kB) |1873 |3514 |4909 |5650 |1870 |3353 |4638 |5863 
+|`bfm_dif_write` |64 ブロック(32kB) |2821 |4702 |6030 |6394 |2820 |5146 |6416 |6776 
+|`bfm_dif_write` |512 ブロック(256kB) |4480 |4787 |4866 |5061 |4647 |6039 |6047 |5844 
+|`bfm_dif_read` |16 ブロック(8kB) |1460 |2624 |3723 |4701 |1861 |3279 |4729 |5787 
+|`bfm_dif_read` |64 ブロック(32kB) |1996 |3584 |4785 |5750 |2800 |4718 |6104 |6574 
+|`bfm_dif_read` |512 ブロック(256kB) |4216 |6145 |6617 |6511 |4785 |5464 |5049 |4962 
 |===
 
 .bfm_write_post の MB/s
@@ -12943,55 +12949,46 @@ image::perf_bfm_dif_read.svg[bfm_dif_read の MB/s]
 [cols="3,2,1,1,1,1,1,1,1,1",options="header"]
 |===
 |項目 |長さ |OptiPlex 1 コア |OptiPlex 2 コア |OptiPlex 3 コア |OptiPlex 4 コア |Precision 1 コア |Precision 2 コア |Precision 3 コア |Precision 4 コア 
-|`bfm_write_post` |4B |0.08 |0.09 |0.09 |0.09 |0.13 |0.13 |0.13 |0.13 
-|`bfm_write_post` |64B |0.10 |0.10 |0.13 |0.16 |0.14 |0.14 |0.14 |0.14 
-|`bfm_read` |4B |1.71 |1.88 |1.90 |1.93 |1.70 |1.76 |1.78 |1.80 
-|`bfm_read` |64B |2.01 |2.08 |2.10 |2.16 |1.83 |1.92 |1.95 |1.95 
-|`bfm_read` |256B |2.17 |2.23 |2.24 |2.26 |1.97 |2.04 |2.05 |2.07 
-|`bfm_read` |32kB |17.61 |18.02 |22.39 |24.03 |17.60 |17.89 |21.65 |22.89 
-|`bfm_read_async` |4B |11.32 |11.59 |14.71 |16.76 |19.02 |18.27 |17.61 |18.02 
-|`bfm_read_async` |64B |15.16 |15.58 |16.79 |17.32 |17.35 |17.18 |17.95 |18.50 
-|`bfm_read_async` |256B |15.91 |16.62 |19.87 |24.01 |18.17 |18.15 |19.49 |25.86 
-|`bfm_read_async` |32kB |726.96 |726.90 |1112.86 |1776.31 |726.85 |731.14 |1288.69 |2067.50 
-|`bfm_cas` |4B |1.74 |1.81 |1.81 |1.85 |1.74 |1.81 |1.81 |1.84 
-|`bfm_cas` |8B |1.75 |1.88 |1.91 |1.96 |1.75 |1.79 |1.80 |1.84 
-|`bfm_faa` |4B |1.74 |1.80 |1.81 |1.89 |1.73 |1.81 |1.81 |1.85 
-|`bfm_faa` |8B |1.75 |1.81 |1.82 |1.87 |1.75 |1.81 |1.82 |1.86 
-|`bfm_dif_write` |16 ブロック(8kB) |6.54 |7.08 |8.49 |9.74 |6.54 |7.08 |8.67 |9.75 
-|`bfm_dif_write` |64 ブロック(32kB) |19.58 |20.20 |24.70 |26.82 |19.59 |20.20 |25.08 |26.35 
-|`bfm_dif_write` |512 ブロック(256kB) |110.26 |111.29 |169.23 |199.31 |110.31 |111.33 |168.66 |196.72 
-|`bfm_dif_read` |16 ブロック(8kB) |8.36 |8.68 |9.02 |9.13 |8.33 |8.24 |8.61 |8.83 
-|`bfm_dif_read` |64 ブロック(32kB) |24.76 |25.60 |26.82 |28.65 |24.77 |25.30 |25.47 |25.45 
-|`bfm_dif_read` |512 ブロック(256kB) |110.59 |109.52 |159.32 |184.43 |110.89 |109.60 |159.32 |184.61 
+|`bfm_write_post` |4B |0.09 |0.09 |0.09 |0.09 |0.12 |0.13 |0.13 |0.13 
+|`bfm_write_post` |64B |0.10 |0.10 |0.10 |0.11 |0.14 |0.14 |0.14 |0.18 
+|`bfm_read` |4B |1.51 |1.57 |1.57 |1.57 |1.50 |1.56 |1.57 |1.57 
+|`bfm_read` |64B |1.72 |1.76 |1.77 |1.79 |1.62 |1.67 |1.68 |1.69 
+|`bfm_read` |256B |1.82 |1.92 |1.93 |1.95 |1.73 |1.75 |1.77 |1.78 
+|`bfm_read` |32kB |9.46 |11.90 |14.61 |19.08 |8.64 |10.97 |14.80 |19.80 
+|`bfm_read_async` |4B |15.02 |16.61 |17.48 |17.38 |16.98 |18.37 |19.01 |19.21 
+|`bfm_read_async` |64B |16.17 |17.82 |18.94 |18.73 |16.83 |18.00 |19.14 |19.25 
+|`bfm_read_async` |256B |17.27 |17.50 |17.98 |24.70 |17.89 |18.25 |19.97 |32.23 
+|`bfm_read_async` |32kB |333.66 |637.29 |1157.25 |1720.41 |337.42 |762.40 |1383.37 |2066.49 
+|`bfm_cas` |4B |1.56 |1.57 |1.58 |1.64 |1.56 |1.57 |1.57 |1.62 
+|`bfm_cas` |8B |1.56 |1.61 |1.66 |1.76 |1.56 |1.56 |1.57 |1.59 
+|`bfm_faa` |4B |1.56 |1.57 |1.58 |1.72 |1.56 |1.57 |1.57 |1.61 
+|`bfm_faa` |8B |1.56 |1.57 |1.58 |1.73 |1.56 |1.57 |1.57 |1.61 
+|`bfm_dif_write` |16 ブロック(8kB) |4.38 |4.66 |5.01 |5.80 |4.38 |4.89 |5.30 |5.59 
+|`bfm_dif_write` |64 ブロック(32kB) |11.62 |13.94 |16.30 |20.50 |11.62 |12.73 |15.32 |19.34 
+|`bfm_dif_write` |512 ブロック(256kB) |58.51 |109.52 |161.60 |207.18 |56.41 |86.82 |130.05 |179.42 
+|`bfm_dif_read` |16 ブロック(8kB) |5.61 |6.25 |6.60 |6.97 |4.40 |5.00 |5.20 |5.66 
+|`bfm_dif_read` |64 ブロック(32kB) |16.42 |18.29 |20.55 |22.80 |11.70 |13.89 |16.11 |19.94 
+|`bfm_dif_read` |512 ブロック(256kB) |62.18 |85.32 |118.85 |161.06 |54.79 |95.95 |155.77 |211.32 
 |===
 
 === 結果から読めること
 
-* *1 回ずつ待つ操作(read・CAS・FAA)はコアの数にほぼ比例して伸びる。* 1 回の遅延は 1.7〜2.3µs で、4 コアでも 1 割ほどしか延びない。
-  4 バイトの read・CAS・FAA は 1 コアで約 57〜59 万回 / 秒、4 コアで約 207〜222 万回 / 秒(両方のノードとも)。
-* *`bfm_write_post` は 1 回 83〜158ns で出せる。* 4 バイトは 4 コアで OptiPlex 4,261 万回 / 秒・Precision 3,070 万回 / 秒まで伸びる。
-  64 バイトの OptiPlex は 3 コアから伸びが鈍る(2 コア 1,914 万 → 4 コア 2,537 万回 / 秒)。1 回の時間が 99ns → 158ns に延びているので、
-  打つ側(OptiPlex の CPU・PCIe の書き込み)の上限とみている(確かめていない)。
-* *大きい read は 1 ポートあたり約 2.9GB/s(25GbE の線の速さ)で頭打ちになる。* 32kB の `bfm_read`(1 回ずつ待つ)は
-  4 コアで約 5.5〜5.7GB/s。32kB の `bfm_read_async` は 1 コア・2 コアで 2,884・約 5,750MB/s(1 コア = 1 ポート分、
-  2 コア = 2 ポート分の線の速さ)。
-* *32kB の `bfm_read_async` が 3 コア・4 コアで下がる(4,720〜5,652MB/s / 4,055〜4,881MB/s)のは、OptiPlex のメモリの帯域の
-  上限に当たるため。* 切り分けた結果(`bfmem_test perf -T bfm_read_async[:長さ]`・`-q`・`-Q`、`perf stat` の `uncore_imc`):
-** パケットの落ちと送り直しではない(100ms を超える遅延は 1 回も無い。NIC の送り直しは約 0.4 秒待つ)。
-** 片方向(片方のノードは `-q` で打たない)・1 ポートでは、4 コアでも線の速さのまま。2 ポートとも両方向のときだけ下がる。
-** 下がり方は、出しておく read の着地点(中継バッファ)の合計 = 接続の数 × 多重度 × 長さ で決まる(多重度 16 × 32kB と
-   64 × 8kB は同じく下がらない。64 × 16kB と 32 × 32kB は同じくわずかに下がる)。4 本の合計が約 4MB を超えると下がり始める。
-** *OptiPlex だけを多重度 64 にすると両方向とも下がり、Precision だけを多重度 64 にすると下がらない。*
-** OptiPlex(i3-8100: L3 6MB、DDIO なし、DDR4-2400 × 2 枚)の DRAM の読み + 書きは、多重度 16 で 16.8GB/s、多重度 64 で
-   19.2GB/s(書きが 5.5 → 8.8GB/s に増える。着地点と写し先が L3 に収まらず追い出されるため)。4 スレッドの memcpy で測った
-   上限は約 24GB/s で、NIC の DMA の読み書きと CPU の写しが混ざるとその手前で詰まる。OptiPlex は相手の read に応える DMA の読み
-   (約 5.8GB/s)も同じ DRAM で賄うので、Precision が読む向きまで下がる。Precision(L3 16.5MB、DDIO あり)の DRAM は 5.5GB/s
-   しか使っておらず(上限 約 31GB/s)、原因ではない。
-** 着地点の合計を約 2MB に抑えれば(4 本なら多重度 16 × 32kB)、4 コアでも 5,769MB/s 出て、平均の遅延は 1.75ms → 0.36ms になる。
-* *DIF は、CRC16 を PCLMULQDQ で計算するようにして速くなった。* 表を 8 バイトずつ引く方法(前の版)と比べて(同じ測り方):
-** 1 コアの 512 ブロック(256kB): 1.81〜1.97 → 2.36〜2.38GB/s(read も write も)。64 ブロック: 1.12〜1.17 → 1.32〜1.67GB/s。
-** 4 コアの 512 ブロック: 4.78〜5.49 → 5.26〜5.69GB/s(2 ポート分の線の速さ 約 5.8GB/s に近い)。
-** 前の版では、Precision だけ 16・64 ブロックで 3 コア以上になると下がっていた(16 ブロックの read: 2 コア 1,435 → 4 コア 916MB/s)。
-   今の版では下がらない(4 コアで 3,711MB/s。前の 4.05 倍)。表を引く方法の、Precision の側でのキャッシュ・メモリの取り合いが
-   原因だったとみている(表の方法でしか起きないことは確かめた。それ以上は確かめていない)。
+* *1 回ずつ待つ操作(read・CAS・FAA)はコアの数にほぼ比例して伸びる。* 1 回の遅延は 1 コアで 4 バイトの read 1.50〜1.51µs、
+  CAS・FAA 1.56µs(25GbE の ConnectX-4 Lx では 1.70〜1.74µs)。4 コアでも 1.57〜1.76µs で、4 コアで約 230〜255 万回 / 秒。
+* *`bfm_write_post` は 1 回 90〜180ns で出せる。* 4 バイトは 4 コアで OptiPlex 4,560 万回 / 秒・Precision 3,125 万回 / 秒まで伸びる。
+  Precision の 64 バイトだけ 3 コア 2,147 万 → 4 コア 2,265 万回 / 秒と伸びが鈍る(1 回の時間が 0.14 → 0.18µs に延びる)。原因は確かめていない。
+* *大きい転送は、1 コアでも線の速さの手前まで出る。* 32kB の `bfm_read_async` は 1 コアで 6,214〜6,284MB/s(約 50Gb/s。25GbE のときは
+  1 ポートの線の速さの 2,884MB/s で頭打ちだった)。32kB の `bfm_read`(1 回ずつ待つ)は 1 コアで 3,465〜3,791MB/s(1 回 8.6〜9.5µs)、
+  4 コアで 6,618〜6,868MB/s で、両方向の合計は約 13.5GB/s(約 108Gb/s)。Precision の PCIe は x8 なので、片方向の上限(約 7.9GB/s)に近い。
+* *32kB の `bfm_read_async` は、コアを増やすと下がる*(OptiPlex 2 コア 6,580 → 4 コア 4,874MB/s、Precision 1 コア 6,214 → 4 コア 4,057MB/s)。
+  4 コアの値は 25GbE × 2 ポートのとき(4,720〜4,881 / 4,055MB/s)とほぼ同じ。そのときの切り分けでは、出しておく read の着地点の合計
+  (接続の数 × 多重度 × 長さ。4 本 × 64 × 32kB = 8MB)が約 4MB を超えると、OptiPlex(L3 6MB、DDIO(Data Direct I/O の略。装置からの
+  DMA の書き込みを CPU のキャッシュへ直接入れる Intel の機能) なし)のメモリの帯域の上限に当たって下がっていた。100GbE では
+  切り分け直していないが、同じ形とみている(着地点の合計を約 2MB に抑えれば、25GbE のときは下がらなかった)。
+* 256 バイトの `bfm_read_async` も 4 コアで下がる(OptiPlex 3 コア 2,728 → 4 コア 2,649MB/s、Precision 2,457 → 2,032MB/s。遅延は
+  18〜20µs → 25〜32µs)。原因は確かめていない。
+* *DIF(SW の CHECK)も、1 コアの大きい転送が約 2 倍になった。* 512 ブロック(256kB)は 1 コアで 4,216〜4,785MB/s(25GbE のときは
+  2,364〜2,377MB/s)。16・64 ブロックは 4 コアまで伸びる(4,701〜6,776MB/s)。512 ブロックは 2 コア以上でほとんど伸びず、Precision の
+  read は 2 コア 5,464 → 4 コア 4,962MB/s と下がる。1 回の転送が中継バッファの 2 面を交互に使う(1 面 = 125 ブロック)ので、
+  CPU の検査と RDMA の重なり方で決まっているとみている(確かめていない)。
 * 1 コアあたりの値は、`bfm_write_post` を除き、OptiPlex と Precision でほぼ同じ(遅延は NIC と線で決まり、CPU の差が出にくい)。

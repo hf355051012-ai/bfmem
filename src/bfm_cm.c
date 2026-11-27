@@ -26,7 +26,7 @@
  * REQ を送り直し、受け側は確立済みの接続への REQ に REP を送り直す。どちらの側も、RTR2RTS で相手からの
  * write / read / atomic を許し(メモリの公開)、相手の公開メモリへ転送できる(双方向)。
  *
- * メッセージ(MSG_SIZE バイト、数はビッグエンディアン):
+ * メッセージ(MSG_SIZE バイト、数はビッグエンディアン。線の上では後ろを 0 で詰めて GSI_WIRE_BYTES にする):
  *   [0..3] 'BFM2'  [4] 種類  [5] 経路 MTU  [6..7] 待ち受けの番号
  *   [8..11] 送り手の接続の id  [12..15] 受け手の接続の id(REQ では 0)
  *   [16..19] QPN  [20..23] 開始 PSN  [24] 受け付ける read / atomic の数
@@ -46,6 +46,9 @@
 
 #define MSG_MAGIC         0x42464d32u /* 'BFM2' */
 #define MSG_SIZE          64u
+/* 送るときの中身の長さ。ConnectX-4(FW 12)は、QP1 に来た包みの中身が 256 バイト(IB の管理メッセージ
+ * MAD の大きさ)でないと、何も数えずに捨てる(CX-4 Lx の FW 14 は捨てない)。MAD の見出しは要らない。 */
+#define GSI_WIRE_BYTES    256u
 #define MSG_REQ           1u
 #define MSG_REP           2u
 #define MSG_BYE           3u
@@ -227,7 +230,8 @@ static void gsi_post_recv(bfm_dev_t *d)
 }
 
 /*=================================================================
- * メッセージ(MSG_SIZE バイト)を、接続 c のポートの GSI から相手の QP1 へ送る。UD の WQE は
+ * メッセージ(MSG_SIZE バイト。後ろを 0 で詰めて GSI_WIRE_BYTES にする)を、接続 c のポートの GSI から
+ * 相手の QP1 へ送る。UD の WQE は
  * ctrl(16)+ datagram(48)+ data(16)で 2 WQEBB。送信の置き場が全部使われていれば、
  * GSI の CQ を 1 回読んでも空かなければ、待たずに BFM_INPROGRESS を返す(呼び出し側が後で送り直す)。
  * ===============================================================*/
@@ -242,8 +246,8 @@ static int gsi_send(const uint8_t *msg, const struct bfm_conn *c)
         }
         if (m->tx_outstanding >= BFM_GSI_TXBUFS) return BFM_INPROGRESS;
     }
-    volatile uint8_t *buf = m->tx_buf + (m->tx_next++ % BFM_GSI_TXBUFS) * MSG_SIZE;
-    for (unsigned i = 0; i < MSG_SIZE; i++) buf[i] = msg[i];
+    volatile uint8_t *buf = m->tx_buf + (m->tx_next++ % BFM_GSI_TXBUFS) * GSI_WIRE_BYTES;
+    for (unsigned i = 0; i < GSI_WIRE_BYTES; i++) buf[i] = (i < MSG_SIZE) ? msg[i] : 0u;
 
     const uint32_t n = 1u << m->gsi.sq_log;
     const uint32_t pc = m->gsi.sq_pc;
@@ -263,7 +267,7 @@ static int gsi_send(const uint8_t *msg, const struct bfm_conn *c)
     w0[43] = 64u;                                            /* hop_limit */
     bfm_wr32be(w0 + 44, 1u << 30);                           /* GRH あり、送り元の GID は 0 番 */
     for (unsigned i = 0; i < 16u; i++) w0[48 + i] = c->peer_gid[i];
-    bfm_wr32be(w1, MSG_SIZE);
+    bfm_wr32be(w1, GSI_WIRE_BYTES);
     bfm_wr32be(w1 + 4, d->lkey);
     bfm_wr64be(w1 + 8, bfm_dma_addr(buf));
 
@@ -747,7 +751,7 @@ int bfm_cm_init_step(bfm_dev_t *d)
             m->gsi.cq = (volatile uint8_t *)bfm_mem_alloc(64u << BFM_GSI_CQ_LOG, BFM_PAGE);
             m->gsi.cq_dbr = (volatile uint32_t *)bfm_mem_alloc(64u, 64u);
             m->rx_ring = (volatile uint8_t *)bfm_mem_alloc((uint64_t)BFM_GSI_RX_SLOT << BFM_GSI_RQ_LOG, BFM_PAGE);
-            m->tx_buf = (volatile uint8_t *)bfm_mem_alloc(BFM_GSI_TXBUFS * MSG_SIZE, BFM_PAGE);
+            m->tx_buf = (volatile uint8_t *)bfm_mem_alloc(BFM_GSI_TXBUFS * GSI_WIRE_BYTES, BFM_PAGE);
             if (!m->gsi.wq || !m->gsi.dbr || !m->gsi.cq || !m->gsi.cq_dbr || !m->rx_ring || !m->tx_buf) return BFM_E_NOMEM;
             m->ci.step = G_UAR;
             break;

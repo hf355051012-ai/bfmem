@@ -1,6 +1,6 @@
 {
   "file": "port/linux_vfio/port_linux.c",
-  "summary": "移植層の Linux 版(x86-64 Linux + VFIO の試験環境)。`g_bfm_port_conn[]` が 0 でないポートの装置(`g_bfm_linux_pci_bdf[port]`)を VFIO で掴み、DMA 領域と公開メモリを `g_bfm_dma_base` / `g_bfm_mr_base` の仮想アドレスにそのまま張って、同じ値を IOVA にして `VFIO_IOMMU_MAP_DMA` する(VxWorks の「論理アドレス = 物理アドレス」を真似る)。VFIO のコンテナ(`s_container`)は全部のポートで 1 つにし、IOMMU グループは開いたものを `s_grp[]` に覚えて同じ番号なら使い回す(同じカードの 2 つの PF が同じグループのことがある)。装置の fd・設定空間の位置・BAR0 の窓はポートごとに `s_dev[port]` に持つ。BAR0 は VFIO の fd ではなく sysfs の `resource0` から UC で張り、BlueFlame に使う UAR のページだけを、窓を「前 / そのページ / 後」の mmap に張り直してから `resource0_wc` で write-combining に張り替える。UC の窓を作っている mmap の一覧はポートごとの配列 `s_dev[port].seg`(最大 `SEG_MAX` = 2 × `BFM_MAX_PORT_CONN` + 8 個)で持つ。",
+  "summary": "移植層の Linux 版(x86-64 Linux + VFIO の試験環境)。`g_bfm_port_conn[]` が 0 でないポートの装置(`g_bfm_linux_pci_bdf[port]`)を VFIO で掴み、DMA 領域と公開メモリを `g_bfm_dma_base` / `g_bfm_mr_base` の仮想アドレスにそのまま張って、同じ値を IOVA にして `VFIO_IOMMU_MAP_DMA` する(VxWorks の「論理アドレス = 物理アドレス」を真似る)。VFIO のコンテナ(`s_container`)は全部のポートで 1 つにし、IOMMU(I/O Memory Management Unit の略。装置から見えるアドレスを変換・制限する仕組み) グループは開いたものを `s_grp[]` に覚えて同じ番号なら使い回す(同じカードの 2 つの PF が同じグループのことがある)。装置の fd・設定空間の位置・BAR0 の窓はポートごとに `s_dev[port]` に持つ。BAR0 は VFIO の fd ではなく sysfs の `resource0` から UC で張り、BlueFlame に使う UAR のページだけを、窓を「前 / そのページ / 後」の mmap に張り直してから `resource0_wc` で write-combining に張り替える。UC の窓を作っている mmap の一覧はポートごとの配列 `s_dev[port].seg`(最大 `SEG_MAX` = 2 × `BFM_MAX_PORT_CONN` + 8 個)で持つ。",
   "functions": [
     {
       "func": "bfm_port_log",
@@ -32,7 +32,7 @@
     },
     {
       "func": "bfm_port_delay_us",
-      "purpose": "指定したマイクロ秒だけ待つための関数。移植層の決まりとして用意するが、ライブラリ本体(`src/`)からは呼ばない(本体は待たずに `bfm_port_time_ns()` で時間を見る)。Linux 版では `cpu_init()` が TSC の周波数を OS の時計と比べて測るときに使う。",
+      "purpose": "指定したマイクロ秒だけ待つための関数。移植層の決まりとして用意するが、ライブラリ本体(`src/`)からは呼ばない(本体は待たずに `bfm_port_time_ns()` で時間を見る)。Linux 版では `cpu_init()` が TSC(Time Stamp Counter の略。CPU の中で一定の速さで増える時刻のカウンタ) の周波数を OS の時計と比べて測るときに使う。",
       "summary": "`nanosleep` で `us` マイクロ秒待つ。シグナルで起こされたら残りの時間を眠り直す。",
       "args": {"us": "待つ時間(マイクロ秒)"},
       "ret": "なし",
@@ -63,7 +63,7 @@
     },
     {
       "func": "linux_rdmsr",
-      "purpose": "`cpu_init()` が `bfm_x86_init()` に渡す、CPU の MSR を読む関数。ユーザ空間では MSR を読む命令を使えないので、カーネルの msr ドライバを通して読み、TSC の周波数などを CPU から求められるようにする。",
+      "purpose": "`cpu_init()` が `bfm_x86_init()` に渡す、CPU の MSR(Model-Specific Register の略。CPU の型ごとの設定・情報のレジスタ) を読む関数。ユーザ空間では MSR を読む命令を使えないので、カーネルの msr ドライバを通して読み、TSC の周波数などを CPU から求められるようにする。",
       "summary": "`/dev/cpu/N/msr`(`cpu_init()` が開いた `s_msr_fd`)を、MSR の番号の位置から 8 バイト読む。`bfm_x86_init()` に渡す、MSR を読む関数。",
       "args": {"msr": "MSR の番号", "val": "読んだ値を入れる先"},
       "ret": "0: 読めた。-1: 読めなかった。",
@@ -165,7 +165,7 @@
       "args": {"port": "ポートの番号(0〜`BFM_MAX_PORT`-1)"},
       "ret": "0: 成功。-1: 失敗(多くの場合、理由を表示する)。",
       "pre": "装置(と同じ IOMMU グループの装置全部)を vfio-pci に結びつけてあること。IOMMU が有効なこと。`g_bfm_linux_pci_bdf[port]` を設定してあること。",
-      "notes": "* 失敗しても、それまでに開いた fd(コンテナ・グループ・装置)は閉じない。呼び出し側(`bfm_port_init()`)が `bfm_port_fini()` で閉じる。\n* 領域の情報(`VFIO_DEVICE_GET_REGION_INFO`)が取れないときは表示せずに -1 を返す。\n* `g_bfm_verbose` なら、ポートと BDF と IOMMU グループの番号を表示する。",
+      "notes": "* 失敗しても、それまでに開いた fd(コンテナ・グループ・装置)は閉じない。呼び出し側(`bfm_port_init()`)が `bfm_port_fini()` で閉じる。\n* 領域の情報(`VFIO_DEVICE_GET_REGION_INFO`)が取れないときは表示せずに -1 を返す。\n* `g_bfm_verbose` なら、ポートと BDF(bus / device / function の略。PCI の装置の番地) と IOMMU グループの番号を表示する。",
       "flow": [
         {"do": "bdf = g_bfm_linux_pci_bdf[port]"},
         {"if": "bdf == NULL ?", "then": [
@@ -239,7 +239,7 @@
     },
     {
       "func": "bfm_port_init",
-      "purpose": "ライブラリが、最初の `bfm_run()` で(ポートの立ち上げより前に)1 回だけ呼ぶ、移植層を使えるようにする関数。呼ぶと、使うポートの装置に設定空間と BAR0 から触れるようになり、DMA 領域と公開メモリが CPU と NIC の両方から同じアドレスで触れるようになり、時刻が取れるようになる。移植する人は、この関数でこれらを用意する。",
+      "purpose": "ライブラリが、最初の `bfm_run()` で(ポートの立ち上げより前に)1 回だけ呼ぶ、移植層を使えるようにする関数。呼ぶと、使うポートの装置に設定空間と BAR0(Base Address Register 0 の略。装置のレジスタを CPU のアドレスに見せる窓の 0 番) から触れるようになり、DMA(Direct Memory Access の略。装置が CPU を通さずにメモリを読み書きすること) 領域と公開メモリが CPU と NIC の両方から同じアドレスで触れるようになり、時刻が取れるようになる。移植する人は、この関数でこれらを用意する。",
       "summary": "移植層を立ち上げる。`g_bfm_port_conn[]` が 0 でないポートの装置を全部 VFIO で掴み(`vfio_open_device()`)、それから DMA 領域と公開メモリを `g_bfm_dma_base` / `g_bfm_mr_base` に張って IOVA に対応づける(`map_region()`)。`cpu_init()` で CPU を調べる(TSC の周波数・MSR。時刻と待ちには使わない)。`g_bfm_cpu_awake` が 0 でなければ `/dev/cpu_dma_latency` に 0 を書いて fd を開いたままにし、CPU を深い C-state に入れない。",
       "args": {},
       "ret": "0: 成功。-1: 失敗(装置を掴んだ後の失敗では、取ったものは `bfm_port_fini()` で返してある)。",
@@ -321,7 +321,7 @@
     },
     {
       "func": "bfm_port_pci_read32",
-      "purpose": "ライブラリが、ポートの立ち上げで装置の PCIe の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。移植する人は、ポートの番号で選んだ装置の設定空間から 32bit を読む関数を用意する。Linux 版は VFIO を通して読む。",
+      "purpose": "ライブラリが、ポートの立ち上げで装置の PCIe(PCI Express の略。CPU と装置をつなぐバス)の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。移植する人は、ポートの番号で選んだ装置の設定空間から 32bit を読む関数を用意する。Linux 版は VFIO(Virtual Function I/O の略。Linux で装置をユーザ空間のプログラムへ直接渡す仕組み) を通して読む。",
       "summary": "ポート `port` の PCIe の設定空間の `off` から 32bit を読む。VFIO の装置の fd(`s_dev[port].device`)の設定空間の領域を `pread` する。",
       "args": {"port": "ポートの番号(0〜`BFM_MAX_PORT`-1)", "off": "設定空間の中の位置(4 の倍数)"},
       "ret": "読んだ値。読めなかったら `0xffffffff`(理由を表示する)。",
@@ -529,12 +529,12 @@
     },
     {
       "func": "bfm_port_bar0_wc",
-      "purpose": "ライブラリが、接続ごとの UAR(ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになる。NULL が返れば BlueFlame を使わずにドアベルだけで動かすので、移植する人は、用意できない環境では NULL を返せばよい。",
+      "purpose": "ライブラリが、接続ごとの UAR(User Access Region の略。ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになる。NULL が返れば BlueFlame を使わずにドアベルだけで動かすので、移植する人は、用意できない環境では NULL を返せばよい。",
       "summary": "ポート `port` の BAR0 の `[off, off+len)`(UAR の 1 ページ)を、同じ仮想アドレスのまま write-combining に張り替えて先頭を返す。その範囲を含む UC の mmap を探し、範囲の前と後を UC で張り直して元の mmap をその範囲だけに縮め、その範囲を外してから sysfs の `resource0_wc` で張る。失敗したらその範囲を UC に戻して NULL を返す。",
       "args": {"port": "ポートの番号", "off": "BAR0 の中の位置(ページの境界)", "len": "大きさ(バイト。1 ページ)"},
       "ret": "WC で張った先頭(= BAR0 の窓の `off` の位置)。BlueFlame を使えないときは NULL。",
       "pre": "`bfm_port_bar0_map(port, …)` が sysfs から張れていること。",
-      "notes": "* x86 の PAT は同じ物理ページに別の型を許さず、登録は mmap のページが全部外れるまで残るので、元の mmap を張り直して範囲だけに縮めてから外す。\n* 返った後は、`bfm_port_bar0_map()` の窓のそのページも WC になっている。\n* 一覧が空のときは、BAR0 全体を 1 つの区間として足してから探す。\n* 一覧が満杯に近い(残り 2 個未満)ときや、範囲を含む mmap が一覧に無いときは NULL を返す。\n* 範囲の前・後の張り直しが失敗したときは、表示せずに NULL を返す(BAR0 は全部 UC のままなので、一覧は変えない。前を張り直した後に後で失敗したときも、張り直した前の部分はそのまま残る)。\n* 範囲の `munmap` に失敗したときは、表示せずに NULL を返す。範囲は UC のまま残っているので、一覧に `[off, off+len)` を足す(`seg_add()`)。\n* `resource0_wc` で張れなかったときは、UC に張り直せたら一覧に `[off, off+len)` を足す。張り直せなかったときは一覧に足さない(その範囲は以後 WC に張り替えられない)。",
+      "notes": "* x86 の PAT(Page Attribute Table の略。メモリのページごとのキャッシュの種類を決める x86 の仕組み) は同じ物理ページに別の型を許さず、登録は mmap のページが全部外れるまで残るので、元の mmap を張り直して範囲だけに縮めてから外す。\n* 返った後は、`bfm_port_bar0_map()` の窓のそのページも WC になっている。\n* 一覧が空のときは、BAR0 全体を 1 つの区間として足してから探す。\n* 一覧が満杯に近い(残り 2 個未満)ときや、範囲を含む mmap が一覧に無いときは NULL を返す。\n* 範囲の前・後の張り直しが失敗したときは、表示せずに NULL を返す(BAR0 は全部 UC のままなので、一覧は変えない。前を張り直した後に後で失敗したときも、張り直した前の部分はそのまま残る)。\n* 範囲の `munmap` に失敗したときは、表示せずに NULL を返す。範囲は UC のまま残っているので、一覧に `[off, off+len)` を足す(`seg_add()`)。\n* `resource0_wc` で張れなかったときは、UC に張り直せたら一覧に `[off, off+len)` を足す。張り直せなかったときは一覧に足さない(その範囲は以後 WC に張り替えられない)。",
       "flow": [
         {"do": "bar0 = s_dev[port].bar0"},
         {"if": "bar0 == NULL、または bar0_sysfs == 0、または off + len > bar0_size ?", "then": [

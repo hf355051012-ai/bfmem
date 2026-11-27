@@ -281,7 +281,8 @@ VFIO の fd から BAR を張ると vfio-pci がカーネルの中でも BAR 全
 
 RC QP を繋ぐには、相手の QP 番号・開始 PSN と、公開メモリのアドレス・rkey を交換する必要がある。
 IP のスタックを持たないので、交換は **RoCE v2 の UD で相手の QP1(GSI)へ** 送る。相手は常に bfmem
-なので、IB CM ではなく 64 バイトの短いメッセージを 3 種類だけ使う。
+なので、IB CM ではなく 64 バイトの短いメッセージを 3 種類だけ使う(送るときは後ろを 0 で詰めて 256 バイトにする。
+ConnectX-4 の FW は、QP1 に来た包みの中身が MAD の大きさ(256 バイト)でないと捨てる)。
 
 ```
 掛け側(IP の小さいほう): REQ ->(REP が来るまで 1 秒ごとに送り直す。相手が立ち上がるまで続ける) <- REP
@@ -372,11 +373,11 @@ PI は guard(データの CRC16、多項式 0x8BB7)・app tag・ref tag(ブロ�
 
 | | `BFM_DIF_SW`(オフロードなし)| `BFM_DIF_HW`(オフロードあり)|
 |---|---|---|
-| 使える装置 | どれでも(**ConnectX-4 はこれだけ**)| 署名オフロード(能力の `sho`)がある装置(ConnectX-5 以降を想定、**ConnectX-7 を想定して書いた**)。`bfm_dif_hw_supported()` が 1 |
+| 使える装置 | どれでも(**ConnectX-4 Lx はこれだけ**)| 署名オフロード(能力の `sho`)がある装置(ConnectX-5 以降を想定、**ConnectX-7 を想定して書いた**)。`bfm_dif_hw_supported()` が 1 |
 | 形を変えるもの | CPU(CRC は 8 バイトずつ表を引く)| NIC(通る途中で検査・付け外し)|
 | 手順 | 中継バッファで形を変えて RDMA | UMR で署名つき MKey を張り、SET_PSV × 2 の後、その MKey を手元にして RDMA |
 | 誤りがあったとき | write はその回の分を送らない | write でも送ってしまうことがある(誤りは SIG_ERR の CQE で後から分かる)|
-| 実機での確認 | ConnectX-4 Lx で確認(2026-11-07)| **未確認**(ConnectX-4 Lx に `sho` が無い)|
+| 実機での確認 | ConnectX-4 Lx で確認(2026-11-07)| ConnectX-4(MT27700、FW 12)で確認(2026-11-27)|
 
 - HW の作りは Linux の mlx5_ib の署名 MR(`IB_WR_REG_MR_INTEGRITY`、`set_sig_umr_wr()`・`mlx5_set_bsf()`・`set_psv_wr()`)と
   `rdma_rw_ctx_signature_init()` に合わせた。接続・面ごとに署名つき MKey 1 個と PSV 2 個をポートの立ち上げで作る。
@@ -663,7 +664,8 @@ sudo build/bfmem_test -d 0000:01:00.1 -i 192.168.101.11 -D 0000:01:00.0 -I 192.1
   遅延は 8 バイトと同じ(中央値 FAA32 1,623ns / CAS32 1,662ns、8 バイトは 1,638 / 1,686ns)。
 - **T10-DIF のオフロードなし(SW)を両方向・通常 / `-S` / `-B` で通した**(2026-11-07)。4 つの操作の write / read と
   誤りの検出が全部 OK。起動と完了確認を分けた後も同じ 3 通りで全部 OK。
-  **オフロードあり(HW)は、ConnectX-4 Lx に署名オフロード(`sho`)が無いので試せていない。**
+  オフロードあり(HW)は、ConnectX-4 Lx に署名オフロード(`sho`)が無いので、ConnectX-4(100GbE)に替えてから通した(2026-11-27)。
+  最初は write INSERT が各面の最後の包みを出さなかった(手元の長さをメモリ側のバイト数にしていた。ワイヤ側のバイト数に直した)。
 - **相手からの read / atomic の遅延は、受け側の CPU の C-state で約 300ns 変わる。** `g_bfm_cpu_awake`(既定 1)で
   Linux では対策した(FAA 2,150 → 1,760〜1,930ns)。hugepage(IOMMU の変換を減らす)は効かなかった。
 - **複数のコアから同時に転送できることを確かめた**(2026-11-07)。Precision(16 スレッド)から OptiPlex へ `mt` を

@@ -242,7 +242,7 @@
     {
       "func": "mlx5_create_sig_mkey",
       "purpose": "T10-DIF をハードウェアで扱う(`BFM_DIF_HW`)ときに、保護情報を付け外しする転送に使う署名つきの MKey を作るための関数。T10-DIF の準備(`bfm_dif.c`)が、接続ごとの署名の資源を作るときに `mlx5_create_psv2()` の後に呼ぶ。",
-      "summary": "署名つきの MKey を作るコマンドを待たずに進める(Linux の `mlx5_alloc_integrity_descs()` の MKey と同じ形)。中身は使うたびに UMR で入れるので、空き(free)・umr_en・KLM の形で、BSF 4 octword と変換 4 octword の枠を持たせる。ローカルの読み書きだけを許す。",
+      "summary": "署名つきの MKey を作るコマンドを待たずに進める(Linux の `mlx5_alloc_integrity_descs()` の MKey と同じ形)。中身は使うたびに UMR で入れるので、空き(free)・umr_en・KLM(key・length・memory address の組の表。MKey に、ばらばらの範囲をつないで見せる) の形で、BSF(MKey に付ける、T10-DIF のブロックの形を書いた表。mlx5 の用語) 4 octword と変換 4 octword の枠を持たせる。ローカルの読み書きだけを許す。",
       "args": {"d": "ポートの装置(`g_bfm_dev[port]`)", "j": "このコマンドの手順", "key8": "鍵の下位 8 ビット", "mkey": "[出力] 作った MKey を入れる先"},
       "ret": "`mlx5_cmd_run()` の戻り値(`BFM_INPROGRESS`: まだ完了していない。`BFM_OK`: 作れた。負: 失敗)。",
       "pre": "PD を作ってあること。",
@@ -348,7 +348,7 @@
     },
     {
       "func": "mlx5_gid_from_ipv4",
-      "purpose": "IPv4 アドレスから、RoCE v2 で使う GID(IPv6 の形のアドレス)を作るための関数。HCA の立ち上げで自分の GID を作るときと、接続で相手の GID を作るときに使う。",
+      "purpose": "IPv4 アドレスから、RoCE v2 で使う GID(IPv6(Internet Protocol version 6 の略) の形のアドレス)を作るための関数。HCA の立ち上げで自分の GID を作るときと、接続で相手の GID を作るときに使う。",
       "summary": "IPv4 アドレスから、IPv4 を写した IPv6 の形(`::ffff:a.b.c.d`)の GID を作る。",
       "args": {"ip": "IPv4 アドレス(ホストのバイト順)", "gid": "[出力] GID 16 バイト"},
       "ret": "なし",

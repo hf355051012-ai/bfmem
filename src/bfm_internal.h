@@ -65,7 +65,7 @@ extern bfm_lock_t g_bfm_ctl_lock;
 #define BFM_GSI_CQ_LOG   8u
 #define BFM_GSI_SQ_LOG   6u     /* 64 WQEBB。UD の SEND は 1 個 2 WQEBB */
 #define BFM_GSI_RQ_LOG   8u     /* 256 x 16B */
-#define BFM_GSI_RX_SLOT  128u   /* 受信 1 枠(GRH 40 + メッセージ 64 が入る)*/
+#define BFM_GSI_RX_SLOT  512u   /* 受信 1 枠(GRH 40 + 中身 256 が入る。中身は MAD の大きさに詰めて送る)*/
 #define BFM_GSI_PREPOST  128u   /* GSI に投稿しておく受信の数(64 本の接続が一度に REQ を送っても足りるように)*/
 #define BFM_GSI_TXBUFS   16u    /* 送るメッセージの置き場(順に使い回す)*/
 #define BFM_MBOX_BLOCKS  9u     /* メールボックスの鎖の長さ(16 + 9 x 512 = 4624 バイトまで)*/

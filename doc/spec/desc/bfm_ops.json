@@ -182,7 +182,7 @@
     },
     {
       "func": "build_ctrl",
-      "purpose": "write・read・atomic・NOP の WQE を組む関数が、どの WQE にも要る先頭の制御の部分(操作の種類・大きさ・完了の通知を求めるか)を書くための下請け関数。",
+      "purpose": "write・read・atomic・NOP(no operation の略。何もしない命令) の WQE を組む関数が、どの WQE にも要る先頭の制御の部分(操作の種類・大きさ・完了の通知を求めるか)を書くための下請け関数。",
       "summary": "WQE の制御セグメント(先頭 16 バイト)を組む。WQE の位置(今の `sq_pc` の下位 16 ビット)と opcode、QP の番号と DS の数、完了通知を求めるか(`MLX5_WQE_CTRL_CQ_UPDATE`)を書く。",
       "args": {"c": "出す接続", "w": "WQE の作業域", "opcode": "WQE の opcode(`MLX5_OPCODE_*`)", "ds": "WQE の大きさ(16 バイト単位)", "signaled": "0 以外なら完了通知(CQE)を求める"},
       "ret": "なし",
@@ -699,7 +699,7 @@
     },
     {
       "func": "bfm_inline_max",
-      "purpose": "アプリケーションが、データを WQE に埋め込んで送れる write の最大の長さを知るための関数。`bfm_write_post()` で書ける長さの上限であり、`bfm_write()` などがこの長さまでは速い形で送る。",
+      "purpose": "アプリケーションが、データを WQE(Work Queue Element の略。NIC への 1 つの仕事の指示) に埋め込んで送れる write の最大の長さを知るための関数。`bfm_write_post()` で書ける長さの上限であり、`bfm_write()` などがこの長さまでは速い形で送る。",
       "summary": "WQE に埋め込める write の最大バイト数(`INLINE_MAX` = `BFM_WQE_MAX` - 32 - 4)を返す。",
       "args": {},
       "ret": "`INLINE_MAX`(`BFM_WQE_MAX` が 256 なら 220)。",

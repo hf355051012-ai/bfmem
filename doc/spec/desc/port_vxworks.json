@@ -1,6 +1,6 @@
 {
   "file": "port/vxworks/port_vxworks.c",
-  "summary": "移植層の x86-64 VxWorks 版(論理アドレス = 物理アドレス)。**この版は未検証(VxWorks の機材で動かしていない)。** VxWorks 固有の関数は使わない(使うのは C の `vprintf` だけ)。時刻と待ちは TSC で作る(`port/x86/bfm_x86.c`)。MSR は `rdmsr` 命令で読むので、bfmem はカーネル(DKM)のタスクから使う。DMA 領域・公開メモリ(論理 = 物理・ライトバック)と BAR0(論理 = 物理・キャッシュしない属性)を張るのは BSP 側の役目で、この版はアドレスをそのまま返す。x86 の DMA はキャッシュと一貫しているので、キャッシュの操作はしない。ConnectX はポートごとに別の PCIe の function なので、設定空間と BAR0 はポート(引数 `port`)ごとに扱う。PCIe の設定空間は ECAM(`g_bfm_pcie_ecam_base`)を、ポートごとの bus / dev / func(`g_bfm_pci_bus[]` / `g_bfm_pci_dev[]` / `g_bfm_pci_func[]`)で直接読み書きする(設定空間はリトルエンディアンなので、バイト順はそのまま)。BlueFlame には、BSP がポートごとに PAT の WC で張った BAR0 全体の write-combining の別名(`g_bfm_bar0_wc_va[]`)を使う。",
+  "summary": "移植層の x86-64 VxWorks 版(論理アドレス = 物理アドレス)。**この版は未検証(VxWorks の機材で動かしていない)。** VxWorks 固有の関数は使わない(使うのは C の `vprintf` だけ)。時刻と待ちは TSC で作る(`port/x86/bfm_x86.c`)。MSR は `rdmsr` 命令で読むので、bfmem はカーネル(DKM。Downloadable Kernel Module の略。VxWorks に後から読み込むプログラム)のタスクから使う。DMA 領域・公開メモリ(論理 = 物理・ライトバック)と BAR0(論理 = 物理・キャッシュしない属性)を張るのは BSP(Board Support Package の略。VxWorks を個々のボードで動かすための部分) 側の役目で、この版はアドレスをそのまま返す。x86 の DMA はキャッシュと一貫しているので、キャッシュの操作はしない。ConnectX はポートごとに別の PCIe の function なので、設定空間と BAR0 はポート(引数 `port`)ごとに扱う。PCIe の設定空間は ECAM(`g_bfm_pcie_ecam_base`)を、ポートごとの bus / dev / func(`g_bfm_pci_bus[]` / `g_bfm_pci_dev[]` / `g_bfm_pci_func[]`)で直接読み書きする(設定空間はリトルエンディアンなので、バイト順はそのまま)。BlueFlame には、BSP がポートごとに PAT の WC で張った BAR0 全体の write-combining の別名(`g_bfm_bar0_wc_va[]`)を使う。",
   "functions": [
     {
       "func": "bfm_port_log",
@@ -75,7 +75,7 @@
       "args": {},
       "ret": "0: 成功。-1: `g_bfm_pcie_ecam_base` が 0、または TSC の周波数が分からない(理由を表示する)。",
       "pre": "`g_bfm_dma_*` と `g_bfm_mr_*` の物理メモリが OS に使われず、論理 = 物理・ライトバックで張られていること(BSP の役目)。`g_bfm_pcie_ecam_base` を設定してあること。カーネルのタスクから呼ぶこと。",
-      "notes": "* `g_bfm_cpu_awake` はこの版では何もしない(深い C-state は BIOS / BSP で止める)。\n* `g_bfm_verbose` なら CPU の名前・TSC・周波数・パッケージ C-state の上限を表示する。\n* VxWorks の実機で未検証。",
+      "notes": "* `g_bfm_cpu_awake` はこの版では何もしない(深い C-state は BIOS(Basic Input/Output System の略) / BSP で止める)。\n* `g_bfm_verbose` なら CPU の名前・TSC・周波数・パッケージ C-state の上限を表示する。\n* VxWorks の実機で未検証。",
       "flow": [
         {"if": "g_bfm_pcie_ecam_base == 0 ?", "then": [
           {"call": "bfm_port_log() で理由を表示"},
@@ -125,7 +125,7 @@
     },
     {
       "func": "bfm_port_pci_read32",
-      "purpose": "ライブラリが、ポートの立ち上げで装置の PCIe の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。VxWorks 版は OS の PCI の関数を使わず、ECAM を直接読む。",
+      "purpose": "ライブラリが、ポートの立ち上げで装置の PCIe(PCI Express の略。CPU と装置をつなぐバス)の設定空間を読むための関数(装置の ID・BAR0 の位置と大きさ・機能の一覧・リセットの済み具合などを調べる)。VxWorks 版は OS の PCI の関数を使わず、ECAM を直接読む。",
       "summary": "ポート `port` の PCIe の設定空間の `off` から 32bit を ECAM で直接読む。設定空間はリトルエンディアンなので、x86 ではそのまま返す。",
       "args": {"port": "ポートの番号(0〜`BFM_MAX_PORT`-1)", "off": "設定空間の中の位置(4 の倍数)"},
       "ret": "読んだ値。",
@@ -247,7 +247,7 @@
     },
     {
       "func": "bfm_port_bar0_wc",
-      "purpose": "ライブラリが、接続ごとの UAR(ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになり、NULL なら BlueFlame を使わずに動かす。VxWorks 版は張り替えをせず、BSP が BAR0 全体を write-combining で張った別名を用意しておけばその中のアドレスを返す。",
+      "purpose": "ライブラリが、接続ごとの UAR(User Access Region の略。ドアベルと BlueFlame の窓)のページを write-combining で触れるようにするために、接続の枠を用意するときに呼ぶ関数。返ったアドレスへ BlueFlame で WQE を書き込めるようになり、NULL なら BlueFlame を使わずに動かす。VxWorks 版は張り替えをせず、BSP が BAR0 全体を write-combining で張った別名を用意しておけばその中のアドレスを返す。",
       "summary": "ポート `port` の BAR0 の `[off, off+len)` を write-combining で触れるアドレスを返す。範囲が BAR0(`bfm_port_bar0_map()` で覚えた大きさ `s_bar_size[port]`)の中にあることを確かめ、BSP が用意した BAR0 全体の WC の別名 `g_bfm_bar0_wc_va[port]` に `off` を足す。",
       "args": {"port": "ポートの番号(0〜`BFM_MAX_PORT`-1)", "off": "BAR0 の中の位置", "len": "大きさ(バイト。範囲の検査に使う)"},
       "ret": "`g_bfm_bar0_wc_va[port] + off`。`g_bfm_bar0_wc_va[port]` が 0 なら NULL(BlueFlame を使わない)。範囲が BAR0 の外なら NULL(理由を表示する)。",
